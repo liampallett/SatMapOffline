@@ -38,17 +38,32 @@ struct ContentView: View {
                 }
             }
             .onTapGesture { tapPoint in
-                pin = proxy.convert(tapPoint, from: .local)
+                // Tapping a satellite dot follows it; tapping anywhere else drops the pin.
+                if let sat = satellite(near: tapPoint, in: visibleSatellites, proxy: proxy) {
+                    followed = sat.tle.name
+                } else {
+                    pin = proxy.convert(tapPoint, from: .local)
+                }
             }
+            .simultaneousGesture(
+                DragGesture(minimumDistance: 1)
+                    .onChanged { _ in stopFollowing() }
+            )
             .overlay {
-                SatelliteOverlay(proxy: proxy, satellites: visibleSatellites, followed: followed, windows: windows)
+                SatelliteOverlay(proxy: proxy, satellites: visibleSatellites, followed: followed)
             }
             .safeAreaInset(edge: .bottom) {
                 VStack(alignment: .leading, spacing: 12) {
-                    if !coverage.isEmpty {
-                        CoverageCard(coverage: coverage, windows: windows) { name in
-                            followed = name
-                        }
+                    if pin != nil || followed != nil {
+                        CoverageCard(
+                            coverage: coverage,
+                            windows: windows,
+                            satellites: trackedSatellites,
+                            pin: pin,
+                            followed: followed,
+                            onFollow: { followed = $0 },
+                            onStop: { stopFollowing() }
+                        )
                     }
                     
                     HStack(spacing: 8) {
@@ -130,6 +145,10 @@ struct ContentView: View {
 
             let distance: Double = 8_000_000   // metres. Enough to see a footprint, tweak to taste
 
+            // Following makes the card grow, which changes the map's safe area. Starting
+            // the camera move in the same instant gets it cut short, so let layout settle.
+            try? await Task.sleep(for: .milliseconds(100))
+
             // 1. Fly out to the satellite
             if let p = groundPoint(tracked: sat, at: Date().addingTimeInterval(1.5)) {
                 withAnimation(.easeInOut(duration: 1.5)) {
@@ -155,7 +174,30 @@ struct ContentView: View {
     }
     
     
+    /// The satellite dot closest to a tap, if one is within fingertip range.
+    private func satellite(near tap: CGPoint, in sats: [TrackedSatellite], proxy: MapProxy) -> TrackedSatellite? {
+        let now = Date()
+        let candidates = sats.compactMap { sat -> (sat: TrackedSatellite, distance: CGFloat)? in
+            guard let p = groundPoint(tracked: sat, at: now),
+                  let pt = proxy.convert(CLLocationCoordinate2D(latitude: p.lat, longitude: p.lon), to: .local)
+            else { return nil }
+            return (sat, hypot(pt.x - tap.x, pt.y - tap.y))
+        }
+        guard let closest = candidates.min(by: { $0.distance < $1.distance }),
+              closest.distance <= 22
+        else { return nil }
+        return closest.sat
+    }
+
+    /// Stop following. (A brief stutter can remain from MapKit's in-flight camera
+    /// animation; snapping the camera here instead froze the user's drag.)
+    private func stopFollowing() {
+        guard followed != nil else { return }
+        followed = nil
+    }
+
     private func locateUser() async {
+        stopFollowing()   // otherwise the follow loop drags the camera back to the satellite
         locationManager.requestWhenInUseAuthorization()
         do {
             for try await update in CLLocationUpdate.liveUpdates() {
@@ -170,6 +212,7 @@ struct ContentView: View {
     }
     
     private func searchPlace() async {
+        stopFollowing()
         let request = MKLocalSearch.Request()
         request.naturalLanguageQuery = searchQuery
         

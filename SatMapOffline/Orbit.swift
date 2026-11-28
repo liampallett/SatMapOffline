@@ -157,14 +157,25 @@ func visibilityWindows(trackedSats: [TrackedSatellite], lat: Double, lon: Double
     return (windows: windows.sorted { $0.start < $1.start }, coverage: coverage)
 }
 
-func groundPoint(tracked: TrackedSatellite, at date: Date) -> (lat: Double, lon: Double)? {
+func groundPoint(tracked: TrackedSatellite, at date: Date) -> (lat: Double, lon: Double, alt: Double)? {
     guard let pos = try? propagate(tracked, at: date) else {
         return nil
     }
     let ecef = temeToECEF(pos, gmst: gmst(at: date))
-    let (lat, lon, _) = ecefToLatLonAlt(ecef)
-    
-    return (lat, lon)
+    return ecefToLatLonAlt(ecef)
+}
+
+/// Where a satellite sits in the sky, seen from a point on the ground (degrees).
+func skyPosition(of tracked: TrackedSatellite, fromLat lat: Double, lon: Double, at date: Date) -> (azimuth: Double, elevation: Double)? {
+    guard let pos = try? propagate(tracked, at: date) else { return nil }
+    let satECEF = temeToECEF(pos, gmst: gmst(at: date))
+    return lookAngles(satECEF: satECEF, observerECEF: observerECEF(lat: lat, lon: lon), lat: lat, lon: lon)
+}
+
+/// 0–360° azimuth to an 8-point compass direction, e.g. 118° → "SE".
+func compassDirection(_ azimuth: Double) -> String {
+    let points = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"]
+    return points[Int((azimuth + 22.5) / 45) % 8]
 }
 
 /// What to show right now: the visible satellite that stays up longest, otherwise the next pass.

@@ -14,12 +14,10 @@ struct SatelliteOverlay: View {
     let proxy: MapProxy
     let satellites: [TrackedSatellite]
     let followed: String?
-    let windows: [VisibilityWindow]
 
     var body: some View {
         TimelineView(.animation) { context in
-            let status = passStatus(windows, at: context.date)
-            let highlighted = followed ?? status.current?.satName ?? status.next?.satName
+            let highlighted = followed
             
             Canvas { ctx, _ in
                 for ts in satellites {

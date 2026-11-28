@@ -46,3 +46,4 @@ Rough priority order.
 
 ## Polish (if time)
 - Search: show "No results" instead of failing silently.
+- Follow mode: brief camera stutter on the first drag that breaks follow (in-flight MapKit camera animation fights the gesture).
