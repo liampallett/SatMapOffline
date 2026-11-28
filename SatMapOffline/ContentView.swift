@@ -10,11 +10,6 @@ import MapKit
 import SatelliteKit
 import SwiftUI
 
-enum MapLayer: String, CaseIterable, Identifiable {
-    case none = "Map only", satellites = "Satellites", paths = "Satellites + paths", heatmap = "Coverage heatmap"
-    var id: Self { self }
-}
-
 struct ContentView: View {
     @State private var locationManager = CLLocationManager()
     @State private var position: MapCameraPosition = .automatic
@@ -44,59 +39,12 @@ struct ContentView: View {
                 pin = proxy.convert(tapPoint, from: .local)
             }
             .overlay {
-                // Drawn ourselves rather than as map annotations: MapKit can't re-place
-                // annotations every frame smoothly, but a Canvas redraw is cheap.
-                TimelineView(.animation) { context in
-                    Canvas { ctx, _ in
-                        for ts in visibleSatellites {
-                            guard let p = groundPoint(tracked: ts, at: context.date) else { continue }
-                            guard let pt = proxy.convert(CLLocationCoordinate2D(latitude: p.lat, longitude: p.lon), to: .local) else { continue }
-                            let r: CGFloat = 4
-                            let dot = Path(ellipseIn: CGRect(x: pt.x - r, y: pt.y - r, width: r * 2, height: r * 2))
-                            ctx.fill(dot, with: .color(ts.constellation.color))
-                            ctx.stroke(dot, with: .color(.white), lineWidth: 1)
-                        }
-                    }
-                }
-                .allowsHitTesting(false)
+                SatelliteOverlay(proxy: proxy, satellites: visibleSatellites)
             }
             .safeAreaInset(edge: .bottom) {
                 VStack(alignment: .leading, spacing: 12) {
                     if !coverage.isEmpty {
-                        VStack(alignment: .leading, spacing: 4) {
-                            HStack {
-                                ForEach(Constellation.allCases, id: \.self) { constellation in
-                                    if let value = coverage[constellation] {
-                                        Text("\(constellation.name) \(value.formatted(.percent.precision(.fractionLength(0))))")
-                                            .foregroundStyle(constellation.color)
-                                    }
-                                }
-                            }
-                            
-                            TimelineView(.periodic(from: .now, by: 30)) { context in
-                                let state = status(at: context.date)
-                                if let current = state.current {
-                                    let end = current.end.formatted(date: .omitted, time: .shortened)
-                                    Text("Overhead now: \(current.satName) until \(end)")
-                                        .font(.subheadline)
-                                        .foregroundStyle(.secondary)
-                                } else if let next = state.next {
-                                    let start = next.start.formatted(date: .omitted, time: .shortened)
-                                    let minutes = Int(next.end.timeIntervalSince(next.start) / 60)
-                                    let elevation = Int(next.maxElevation)
-                                    Text("Next pass: \(next.satName) at \(start) · \(minutes) min · peak \(elevation)°")
-                                        .font(.subheadline)
-                                        .foregroundStyle(.secondary)
-                                } else {
-                                    Text("No passes left in this window. Drop the pin again to rescan.")
-                                        .font(.subheadline)
-                                        .foregroundStyle(.secondary)
-                                }
-                            }
-                        }
-                        .padding(.horizontal, 8)
-                        .padding(.top, 4)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                        CoverageCard(coverage: coverage, windows: windows)
                     }
                     
                     HStack(spacing: 8) {
@@ -229,14 +177,6 @@ struct ContentView: View {
         }
         
         windows = allWindows.sorted { $0.start < $1.start }
-    }
-    
-    private func status(at now: Date) -> (current: VisibilityWindow?, next: VisibilityWindow?) {
-        let current = windows
-            .filter { $0.start <= now && $0.end > now }
-            .max { $0.end < $1.end }
-        let next = current == nil ? windows.first { $0.start > now } : nil
-        return (current, next)
     }
 }
 

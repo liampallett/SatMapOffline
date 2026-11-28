@@ -166,3 +166,13 @@ func groundPoint(tracked: TrackedSatellite, at date: Date) -> (lat: Double, lon:
     
     return (lat, lon)
 }
+
+/// What to show right now: the visible satellite that stays up longest, otherwise the next pass.
+/// Assumes `windows` is sorted by start time.
+func passStatus(_ windows: [VisibilityWindow], at now: Date) -> (current: VisibilityWindow?, next: VisibilityWindow?) {
+    let current = windows
+        .filter { $0.start <= now && $0.end > now }
+        .max { $0.end < $1.end }
+    let next = current == nil ? windows.first { $0.start > now } : nil
+    return (current, next)
+}
