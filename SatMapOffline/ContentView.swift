@@ -24,6 +24,8 @@ struct ContentView: View {
     @State private var coverage: [Constellation:Double] = [:]
     @State private var windows: [VisibilityWindow] = []
     
+    @State private var followed: String?
+    
     var body: some View {
         // Read here, at the top of body, so SwiftUI rebuilds the view (and the Canvas
         // gets fresh data) whenever the satellites load or the layer changes.
@@ -39,7 +41,7 @@ struct ContentView: View {
                 pin = proxy.convert(tapPoint, from: .local)
             }
             .overlay {
-                SatelliteOverlay(proxy: proxy, satellites: visibleSatellites)
+                SatelliteOverlay(proxy: proxy, satellites: visibleSatellites, followed: followed, windows: windows)
             }
             .safeAreaInset(edge: .bottom) {
                 VStack(alignment: .leading, spacing: 12) {
