@@ -21,10 +21,13 @@ struct CoverageCard: View {
     let title: String
     let onFollow: (String) -> Void
     let onStop: () -> Void
+    /// False in trip mode, where the trip card shows coverage instead.
+    let showsCoverage: Bool
+    let onClearPin: () -> Void
 
     var body: some View {
         let followedSat = followed.flatMap { name in satellites.first { $0.tle.name == name } }
-        let showCoverage = pin != nil && !coverage.isEmpty
+        let showCoverage = showsCoverage && pin != nil && !coverage.isEmpty
 
         VStack(alignment: .leading, spacing: 10) {
             if showCoverage {
@@ -54,6 +57,11 @@ struct CoverageCard: View {
                         Text("\(constellation.name) \(value.formatted(.percent.precision(.fractionLength(0))))")
                             .foregroundStyle(constellation.color)
                     }
+                }
+                Spacer()
+                Button { onClearPin() } label: {
+                    Image(systemName: "mappin.slash")
+                        .foregroundStyle(.white)
                 }
             }
 

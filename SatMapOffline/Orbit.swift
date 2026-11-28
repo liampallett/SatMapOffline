@@ -158,6 +158,18 @@ func visibilityWindows(trackedSats: [TrackedSatellite], lat: Double, lon: Double
     return (windows: windows.sorted { $0.start < $1.start }, coverage: coverage, timeline: covered)
 }
 
+/// True if any of these satellites is at least `minElevation` above the horizon at this
+/// moment. The exact check for one instant, matching the footprints drawn on the map.
+func isCovered(by trackedSats: [TrackedSatellite], lat: Double, lon: Double, at date: Date, minElevation: Double = 10) -> Bool {
+    let observer = observerECEF(lat: lat, lon: lon)
+    let g = gmst(at: date)
+    return trackedSats.contains { trackedSat in
+        guard let position = try? propagate(trackedSat, at: date) else { return false }
+        let angles = lookAngles(satECEF: temeToECEF(position, gmst: g), observerECEF: observer, lat: lat, lon: lon)
+        return angles.elevation >= minElevation
+    }
+}
+
 func groundPoint(tracked: TrackedSatellite, at date: Date) -> (lat: Double, lon: Double, alt: Double)? {
     guard let pos = try? propagate(tracked, at: date) else {
         return nil

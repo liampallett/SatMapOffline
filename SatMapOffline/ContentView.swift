@@ -14,7 +14,7 @@ struct ContentView: View {
     @State private var locationManager = CLLocationManager()
     @State private var position: MapCameraPosition = .automatic
     @State private var pin: CLLocationCoordinate2D?
-    @State private var layer: MapLayer = .satellites
+    @State private var layer: MapLayer = .coverage   // coverage over the pin is the point of the app
     
     @State private var searchQuery: String = ""
     @FocusState private var searchFocused: Bool
@@ -49,7 +49,8 @@ struct ContentView: View {
         let enabledNames = Set(enabledSatellites.map(\.tle.name))
         
         MapReader { proxy in
-            Map(position: $position) {
+            // Pan and zoom only: the satellite overlay assumes a north-up, flat map.
+            Map(position: $position, interactionModes: [.pan, .zoom]) {
                 if let pin {
                     Marker("Camp", coordinate: pin)
                 }
@@ -71,7 +72,22 @@ struct ContentView: View {
             }
             .safeAreaInset(edge: .bottom) {
                 VStack(alignment: .leading, spacing: 12) {
-                    if pin != nil || followed != nil {
+                    // Trip mode: the trip card (coverage, timeline, scrubber) replaces the coverage section.
+                    if let trip, let pin {
+                        TripCard(
+                            trip: trip,
+                            coverage: coverage.filter { enabledConstellations.contains($0.key) },
+                            timelines: timelines.filter { enabledConstellations.contains($0.key) },
+                            scanRange: scanRange,
+                            constellations: Constellation.allCases.filter { enabledConstellations.contains($0) },
+                            satellites: enabledSatellites,
+                            pin: pin,
+                            timeOffset: $timeOffset,
+                            onClearPin: { clearPin() }
+                        )
+                    }
+
+                    if (trip == nil && pin != nil) || followed != nil {
                         CoverageCard(
                             coverage: coverage.filter { enabledConstellations.contains($0.key) },
                             windows: windows.filter { enabledNames.contains($0.satName) },
@@ -81,7 +97,9 @@ struct ContentView: View {
                             timeOffset: timeOffset,
                             title: trip == nil ? "Next 12h" : "Trip",
                             onFollow: { startFollowing($0) },
-                            onStop: { stopFollowing() }
+                            onStop: { stopFollowing() },
+                            showsCoverage: trip == nil,
+                            onClearPin: { clearPin() }
                         )
                     }
                     
@@ -93,7 +111,7 @@ struct ContentView: View {
                         }
                         
                         HStack {
-                            TextField("Search a place", text: $searchQuery)
+                            TextField("Search", text: $searchQuery)
                                 .textFieldStyle(.plain)
                                 .submitLabel(.search)
                                 .focused($searchFocused)
@@ -155,8 +173,7 @@ struct ContentView: View {
         .sheet(isPresented: $showTripSheet) {
             TripSheet(existing: trip, hasPin: pin != nil, onSave: { newTrip in
                 trip = newTrip
-                // Show the sky at the start of the trip.
-                timeOffset = max(0, newTrip.start.timeIntervalSinceNow)
+                layer = .coverage   // trips are about coverage, so show it
                 if pin == nil { Task { await locateUser() } }
             }, onEnd: {
                 trip = nil
@@ -283,6 +300,20 @@ struct ContentView: View {
                 else { enabledConstellations.remove(constellation) }
             }
         )
+    }
+
+    /// Remove the pin and everything worked out from it.
+    private func clearPin() {
+        // A trip is planned for the pin, so removing it ends the trip too.
+        if trip != nil {
+            trip = nil
+            timeOffset = 0
+        }
+        pin = nil
+        coverage = [:]
+        windows = []
+        timelines = [:]
+        scanRange = nil
     }
 
     /// Follow a satellite, switching the satellites layer back on if it was hidden.
