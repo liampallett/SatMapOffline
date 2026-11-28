@@ -11,12 +11,14 @@ struct PassLine: View {
     let window: VisibilityWindow
     let now: Date
     var showName = true
+    /// False when showing a future time, so it reads "Overhead" rather than "Overhead now".
+    var isLive = true
 
     var body: some View {
         let name = showName ? "\(window.satName) · " : ""
         if window.start <= now {
             let end = window.end.formatted(date: .omitted, time: .shortened)
-            Text("Overhead now: \(name)until \(end)")
+            Text("\(isLive ? "Overhead now" : "Overhead"): \(name)until \(end)")
         } else {
             let start = window.start.formatted(date: .omitted, time: .shortened)
             let minutes = Int(window.end.timeIntervalSince(window.start) / 60)

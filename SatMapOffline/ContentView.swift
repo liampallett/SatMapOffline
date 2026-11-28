@@ -30,6 +30,16 @@ struct ContentView: View {
     @State private var tracks: [String: [CLLocationCoordinate2D]] = [:]
     /// Constellations switched on in the layers menu. Applies to every layer and the card.
     @State private var enabledConstellations = Set(Constellation.allCases)
+    /// How far ahead of the real clock everything shows (0 = live). The time slider sets this.
+    @State private var timeOffset: TimeInterval = 0
+
+    /// The planned trip, if any. While set, the scan covers the trip instead of the next 12h.
+    @State private var trip: Trip?
+    @State private var showTripSheet = false
+    /// Per-step "covered?" for each constellation across the scanned range, plus that range.
+    /// Drives the trip timeline strip and the no-signal gaps.
+    @State private var timelines: [Constellation: [Bool]] = [:]
+    @State private var scanRange: DateInterval?
     
     var body: some View {
         // Read here, at the top of body, so SwiftUI rebuilds the view (and the Canvas
@@ -57,7 +67,7 @@ struct ContentView: View {
                     .onChanged { _ in stopFollowing() }
             )
             .overlay {
-                SatelliteOverlay(proxy: proxy, satellites: visibleSatellites, followed: followed, tracks: tracks, showCoverage: layer == .coverage)
+                SatelliteOverlay(proxy: proxy, satellites: visibleSatellites, followed: followed, tracks: tracks, showCoverage: layer == .coverage, timeOffset: timeOffset)
             }
             .safeAreaInset(edge: .bottom) {
                 VStack(alignment: .leading, spacing: 12) {
@@ -68,6 +78,8 @@ struct ContentView: View {
                             satellites: trackedSatellites,
                             pin: pin,
                             followed: followed,
+                            timeOffset: timeOffset,
+                            title: trip == nil ? "Next 12h" : "Trip",
                             onFollow: { startFollowing($0) },
                             onStop: { stopFollowing() }
                         )
@@ -114,6 +126,12 @@ struct ContentView: View {
                         } label: {
                             circleIcon("square.2.layers.3d")
                         }
+
+                        Button {
+                            showTripSheet = true
+                        } label: {
+                            circleIcon(trip == nil ? "calendar.badge.plus" : "calendar")
+                        }
                     }
                 }
                 .padding(12)
@@ -133,6 +151,18 @@ struct ContentView: View {
                     stopFollowing()
                 }
             }
+        }
+        .sheet(isPresented: $showTripSheet) {
+            TripSheet(existing: trip, hasPin: pin != nil, onSave: { newTrip in
+                trip = newTrip
+                // Show the sky at the start of the trip.
+                timeOffset = max(0, newTrip.start.timeIntervalSinceNow)
+                if pin == nil { Task { await locateUser() } }
+            }, onEnd: {
+                trip = nil
+                timeOffset = 0
+            })
+            .presentationDetents([.medium, .large])
         }
         .task {
             var all: [TrackedSatellite] = []
@@ -161,16 +191,16 @@ struct ContentView: View {
                 } catch { print("TLE refresh failed, keeping cached data:", error) }
             }
         }
-        .task(id: pin.map { [$0.latitude, $0.longitude] }) {
+        .task(id: pin.map { [$0.latitude, $0.longitude] + (trip.map { [$0.start.timeIntervalSince1970, $0.duration] } ?? [timeOffset]) }) {
             if let pin { runScan(at: pin) }
         }
         // Path for the followed satellite only. Recomputed every minute, not every frame.
-        .task(id: "\(layer.rawValue)|\(followed ?? "")|\(trackedSatellites.count)") {
+        .task(id: "\(layer.rawValue)|\(followed ?? "")|\(trackedSatellites.count)|\(timeOffset)") {
             while !Task.isCancelled {
                 var fresh: [String: [CLLocationCoordinate2D]] = [:]
                 if layer != .none, let name = followed,
                    let sat = trackedSatellites.first(where: { $0.tle.name == name }) {
-                    let now = Date()
+                    let now = Date().addingTimeInterval(timeOffset)
                     // 30 min behind to 60 min ahead, a point every 2 min.
                     fresh[name] = groundTrack(of: sat, from: now.addingTimeInterval(-30 * 60),
                                               to: now.addingTimeInterval(60 * 60), step: 120)
@@ -190,7 +220,7 @@ struct ContentView: View {
             try? await Task.sleep(for: .milliseconds(100))
 
             // 1. Fly out to the satellite
-            if let region = footprintRegion(of: sat, at: Date().addingTimeInterval(1.5)) {
+            if let region = footprintRegion(of: sat, at: Date().addingTimeInterval(timeOffset + 1.5)) {
                 withAnimation(.easeInOut(duration: 1.5)) {
                     position = .region(region)
                 }
@@ -203,7 +233,7 @@ struct ContentView: View {
                     followed = nil
                     break
                 }
-                if let region = footprintRegion(of: sat, at: Date().addingTimeInterval(0.15)) {
+                if let region = footprintRegion(of: sat, at: Date().addingTimeInterval(timeOffset + 0.15)) {
                     withAnimation(.linear(duration: 0.15)) {
                         position = .region(region)
                     }
@@ -231,7 +261,7 @@ struct ContentView: View {
 
     /// The satellite dot closest to a tap, if one is within fingertip range.
     private func satellite(near tap: CGPoint, in sats: [TrackedSatellite], proxy: MapProxy) -> TrackedSatellite? {
-        let now = Date()
+        let now = Date().addingTimeInterval(timeOffset)
         let candidates = sats.compactMap { sat -> (sat: TrackedSatellite, distance: CGFloat)? in
             guard let p = groundPoint(tracked: sat, at: now),
                   let pt = proxy.convert(CLLocationCoordinate2D(latitude: p.lat, longitude: p.lon), to: .local)
@@ -309,22 +339,32 @@ struct ContentView: View {
     
     private func runScan(at pin: CLLocationCoordinate2D) {
         guard !trackedSatellites.isEmpty else { return }
+
+        // A trip scans the whole trip; otherwise the next 12h from the shown time.
+        // Long trips use coarser steps (at most ~1,440 per scan) so the scan stays quick.
+        let from = trip?.start ?? Date().addingTimeInterval(timeOffset)
+        let to = trip?.end ?? from.addingTimeInterval(12 * 3600)
+        let step = max(60, to.timeIntervalSince(from) / 1_440)
+
         var allWindows: [VisibilityWindow] = []
-        
+        var newTimelines: [Constellation: [Bool]] = [:]
         for constellation in Constellation.allCases {
             let result = visibilityWindows(
                 trackedSats: trackedSatellites.filter { $0.constellation == constellation },
                 lat: pin.latitude,
                 lon: pin.longitude,
-                from: Date(),
-                to: Date().addingTimeInterval(12 * 3600)
+                from: from,
+                to: to,
+                step: step
             )
-            
             coverage[constellation] = result.coverage
+            newTimelines[constellation] = result.timeline
             allWindows += result.windows
         }
-        
+
         windows = allWindows.sorted { $0.start < $1.start }
+        timelines = newTimelines
+        scanRange = DateInterval(start: from, end: to)
     }
 }
 

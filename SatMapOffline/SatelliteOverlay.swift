@@ -17,9 +17,12 @@ struct SatelliteOverlay: View {
     let tracks: [String: [CLLocationCoordinate2D]]
     /// Live coverage: faintly shade every satellite's footprint.
     let showCoverage: Bool
+    /// How far ahead of the real clock to show the sky (0 = live).
+    let timeOffset: TimeInterval
 
     var body: some View {
         TimelineView(.animation) { context in
+            let now = context.date.addingTimeInterval(timeOffset)
             let highlighted = followed
             
             Canvas { ctx, size in
@@ -32,7 +35,7 @@ struct SatelliteOverlay: View {
                         for ts in satellites where ts.constellation == constellation {
                             // 24 edge points instead of 64: plenty for a filled area, and it
                             // keeps ~90 footprints a frame cheap.
-                            guard let p = groundPoint(tracked: ts, at: context.date),
+                            guard let p = groundPoint(tracked: ts, at: now),
                                   let area = footprintPath(lat: p.lat, lon: p.lon, alt: p.alt, steps: 24, width: size.width)
                             else { continue }
                             covered.addPath(area)
@@ -67,7 +70,7 @@ struct SatelliteOverlay: View {
                 }
 
                 for ts in satellites {
-                    guard let p = groundPoint(tracked: ts, at: context.date),
+                    guard let p = groundPoint(tracked: ts, at: now),
                           let pt = proxy.convert(CLLocationCoordinate2D(latitude: p.lat, longitude: p.lon), to: .local)
                     else { continue }
                     let isHighlighted = ts.tle.name == highlighted

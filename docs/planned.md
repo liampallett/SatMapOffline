@@ -2,22 +2,21 @@
 
 Rough priority order.
 
-**Done:** MVP (look angles, coverage %, live overhead/next-pass card), "Use my location" button, place search.
+**Done:** MVP (look angles, coverage %, live overhead/next-pass card), "Use my location" button, place search, satellites on the map (#2), Iridium + per-constellation colours/coverage/toggles, live coverage layer, cache-first loading.
 
-## 1. Time slider / trip window (MVP)
+## 1. Trip planner + time slider (in progress)
 **Why:** "I'm camping Fri–Sun, when can I get a signal?" is the actual user question.
-**How:** `propagate` already takes any `Date`. Add a date range picker / slider, loop over it in steps, collect visibility windows.
-
-## 2. Satellites + ground tracks on the map (in progress)
-**Why:** Shows what's overhead right now; strong demo visual.
 **How:**
-- Layers menu (bottom bar, `Menu` + `Picker`): Map only / Satellites / Satellites + paths / Heatmap (hidden until built).
-- Build each `Satellite` once when TLEs load, not per `propagate` call (needed for smooth updates).
-- Dots at each sub-satellite point via `TimelineView(.animation(minimumInterval: 1/30))`; raise the rate if it stays smooth.
-- Highlight the current/next satellite from `status(at:)`.
-- Tap the card's satellite line to follow it (camera tracks it; "stop following" control so dragging isn't fought).
-- Footprint circle (`MapCircle`) only for the followed satellite. Radius: λ = arccos(R·cos ε / (R+h)) − ε, ground radius = R·λ.
-- Ground track as `MapPolyline` (±50 min). Watch for lines across the 180° meridian; try `.geodesic`, split segments if needed.
+- ✅ `timeOffset` plumbing: overlay, card, follow mode and scan all use "now + offset" (0 = live).
+- Trip creator: 4th button in the bottom bar (calendar). Sheet with start date/time + duration, showing the computed end ("Ends Sun 30 Nov, 16:00"). Scan runs over the trip instead of the next 12h.
+- Trip mode: the card becomes the scrubber, with a coverage timeline strip showing when you do and don't have signal.
+- Clear the pin (needed to get back out of a pin-based state).
+- "When will I be disconnected?": the scan already marks each time step covered/not, so runs of uncovered steps become a list of no-signal gaps per constellation.
+- Scrubber slider across the trip sets `timeOffset`: map, live coverage and card show that moment.
+- Later (#3): trip heatmap = the same per-step coverage, accumulated over a grid.
+
+## ~~2. Satellites on the map~~ ✅ Done
+Canvas-drawn dots at display refresh rate, tap a dot or the card to follow (fly out to fit its footprint, track it, drag to stop), real footprint for the followed satellite, its ground path, follow card with live details. All-satellite paths were tried and dropped (too cluttered).
 
 ## 3. Coverage heatmap with constellation layers
 **Why:** Flashy, and shows where each constellation (and overlaps) covers.

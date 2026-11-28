@@ -15,6 +15,10 @@ struct CoverageCard: View {
     let satellites: [TrackedSatellite]
     let pin: CLLocationCoordinate2D?
     let followed: String?
+    /// How far ahead of the real clock the card describes (0 = live).
+    let timeOffset: TimeInterval
+    /// Label for the coverage line, e.g. "Next 12h" or "Trip".
+    let title: String
     let onFollow: (String) -> Void
     let onStop: () -> Void
 
@@ -44,7 +48,7 @@ struct CoverageCard: View {
     private func coverageSection(showPassLine: Bool) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 10) {
-                Text("Next 12h").foregroundStyle(.secondary)
+                Text(title).foregroundStyle(.secondary)
                 ForEach(Constellation.allCases, id: \.self) { constellation in
                     if let value = coverage[constellation] {
                         Text("\(constellation.name) \(value.formatted(.percent.precision(.fractionLength(0))))")
@@ -56,11 +60,12 @@ struct CoverageCard: View {
             if showPassLine {
                 // Re-picks every 30s so the line updates as satellites rise and set.
                 TimelineView(.periodic(from: .now, by: 30)) { context in
-                    let state = passStatus(windows, at: context.date)
+                    let now = context.date.addingTimeInterval(timeOffset)
+                let state = passStatus(windows, at: now)
                     Group {
                         if let window = state.current ?? state.next {
                             Button { onFollow(window.satName) } label: {
-                                PassLine(window: window, now: context.date)
+                                PassLine(window: window, now: now, isLive: timeOffset == 0)
                             }
                         } else {
                             Text("No passes left in this window. Drop the pin again to rescan.")
@@ -79,6 +84,7 @@ struct CoverageCard: View {
     private func satelliteSection(_ sat: TrackedSatellite) -> some View {
         // Updates every second: position, altitude and sky position change continuously.
         TimelineView(.periodic(from: .now, by: 1)) { context in
+            let now = context.date.addingTimeInterval(timeOffset)
             VStack(alignment: .leading, spacing: 4) {
                 HStack {
                     Circle()
@@ -94,13 +100,13 @@ struct CoverageCard: View {
                 }
 
                 Group {
-                    if let ground = groundPoint(tracked: sat, at: context.date) {
+                    if let ground = groundPoint(tracked: sat, at: now) {
                         Text("\(formatLatLon(ground.lat, ground.lon)) · \(Int(ground.alt)) km up")
                     }
 
                     // One line relative to the pin: where to look now, and when it's usable.
-                    if let pin, let sky = skyPosition(of: sat, fromLat: pin.latitude, lon: pin.longitude, at: context.date) {
-                        let pass = windows.first { $0.satName == sat.tle.name && $0.end > context.date }
+                    if let pin, let sky = skyPosition(of: sat, fromLat: pin.latitude, lon: pin.longitude, at: now) {
+                        let pass = windows.first { $0.satName == sat.tle.name && $0.end > now }
                         let direction = compassDirection(sky.azimuth)
                         if sky.elevation >= 10, let pass {
                             Text("In range · \(Int(sky.elevation))° \(direction) · until \(pass.end.formatted(date: .omitted, time: .shortened))")

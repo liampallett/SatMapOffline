@@ -118,7 +118,7 @@ func lookAngles(satECEF: SIMD3<Double>, observerECEF: SIMD3<Double>, lat: Double
     return (azimuth: azimuth, elevation: elevation)
 }
 
-func visibilityWindows(trackedSats: [TrackedSatellite], lat: Double, lon: Double, from: Date, to: Date, step: TimeInterval = 60, minElevation: Double = 10) -> (windows: [VisibilityWindow], coverage: Double) {
+func visibilityWindows(trackedSats: [TrackedSatellite], lat: Double, lon: Double, from: Date, to: Date, step: TimeInterval = 60, minElevation: Double = 10) -> (windows: [VisibilityWindow], coverage: Double, timeline: [Bool]) {
     var windows: [VisibilityWindow] = []
     let observer = observerECEF(lat: lat, lon: lon)
     let timeSteps = Array(stride(from: from, to: to, by: step))
@@ -154,7 +154,8 @@ func visibilityWindows(trackedSats: [TrackedSatellite], lat: Double, lon: Double
     }
     
     let coverage = Double(covered.filter { $0 }.count) / Double(covered.count)
-    return (windows: windows.sorted { $0.start < $1.start }, coverage: coverage)
+    // `covered` is the timeline: one entry per step, true if any satellite was usable.
+    return (windows: windows.sorted { $0.start < $1.start }, coverage: coverage, timeline: covered)
 }
 
 func groundPoint(tracked: TrackedSatellite, at date: Date) -> (lat: Double, lon: Double, alt: Double)? {
