@@ -25,33 +25,40 @@ struct ContentView: View {
     @FocusState private var searchFocused: Bool
     
     @State private var trackedSatellites: [TrackedSatellite] = []
-    @State private var satPositions: [String: CLLocationCoordinate2D] = [:]
     
     @State private var coverage: Double?
     @State private var windows: [VisibilityWindow] = []
     
     var body: some View {
+        // Read here, at the top of body, so SwiftUI rebuilds the view (and the Canvas
+        // gets fresh data) whenever the satellites load or the layer changes.
+        let visibleSatellites = layer == .none ? [] : trackedSatellites
+        
         MapReader { proxy in
             Map(position: $position) {
                 if let pin {
                     Marker("Camp", coordinate: pin)
                 }
-                
-                if layer != .none {
-                    ForEach(trackedSatellites, id: \.tle.name) { ts in
-                        if let coord = satPositions[ts.tle.name] {
-                            Annotation(ts.tle.name, coordinate: coord) {
-                                Circle()
-                                    .fill(.yellow)
-                                    .frame(width: 8, height: 8)
-                            }
-                            .annotationTitles(.hidden)
-                        }
-                    }
-                }
             }
             .onTapGesture { tapPoint in
                 pin = proxy.convert(tapPoint, from: .local)
+            }
+            .overlay {
+                // Drawn ourselves rather than as map annotations: MapKit can't re-place
+                // annotations every frame smoothly, but a Canvas redraw is cheap.
+                TimelineView(.animation) { context in
+                    Canvas { ctx, _ in
+                        for ts in visibleSatellites {
+                            guard let p = groundPoint(tracked: ts, at: context.date) else { continue }
+                            guard let pt = proxy.convert(CLLocationCoordinate2D(latitude: p.lat, longitude: p.lon), to: .local) else { continue }
+                            let r: CGFloat = 4
+                            let dot = Path(ellipseIn: CGRect(x: pt.x - r, y: pt.y - r, width: r * 2, height: r * 2))
+                            ctx.fill(dot, with: .color(.yellow))
+                            ctx.stroke(dot, with: .color(.white), lineWidth: 1)
+                        }
+                    }
+                }
+                .allowsHitTesting(false)
             }
             .safeAreaInset(edge: .bottom) {
                 VStack(alignment: .leading, spacing: 12) {
@@ -128,34 +135,19 @@ struct ContentView: View {
             .mapStyle(.standard(elevation: .realistic))
         }
         .task {
-            while !Task.isCancelled {
-                let now = Date()
-                var sats: [String: CLLocationCoordinate2D] = [:]
-                for ts in trackedSatellites {
-                    if let p = groundPoint(tracked: ts, at: now) {
-                        sats[ts.tle.name] = (CLLocationCoordinate2D(latitude: p.lat, longitude: p.lon))
-                    }
-                }
-                satPositions = sats
-                try? await Task.sleep(for: .milliseconds(8))
-            }
-        }
-        .task {
-            do {
-                let tles = try await loadTLEs(group: "globalstar", maxAge: 2 * 60 * 60)
-                trackedSatellites = tles.compactMap { tle -> TrackedSatellite? in
-                    guard let elements = try? Elements(tle.name, tle.line1, tle.line2) else { return nil }
-                    
-                    return TrackedSatellite(
-                        tle: tle,
-                        satellite: Satellite(elements: elements),
-                        epoch: epochDate(from: tle.line1)
-                        
-                    )
-                }
-            }
-            catch {
-                print("TLE load failed:", error)
+            let group = "globalstar"
+            let maxAge: TimeInterval = 2 * 60 * 60
+            
+            // 1. Show whatever's cached straight away, however old.
+            let cached = cachedTLEs(group: group)
+            if let cached { trackedSatellites = track(cached.tles) }
+            
+            // 2. If there's no cache or it's stale, refresh in the background.
+            //    If that fails (e.g. no signal), we just keep showing the cache.
+            let isStale = cached.map { $0.age > maxAge } ?? true
+            if isStale {
+                do { trackedSatellites = track(try await refreshTLEs(group: group)) }
+                catch { print("TLE refresh failed, keeping cached data:", error) }
             }
         }
         .task(id: pin.map { [$0.latitude, $0.longitude] }) {

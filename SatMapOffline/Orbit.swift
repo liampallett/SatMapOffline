@@ -14,6 +14,18 @@ struct TrackedSatellite {
     let epoch: Date
 }
 
+/// Parse each TLE into a ready-to-propagate satellite, skipping any that fail.
+func track(_ tles: [TLE]) -> [TrackedSatellite] {
+    tles.compactMap { tle -> TrackedSatellite? in
+        guard let elements = try? Elements(tle.name, tle.line1, tle.line2) else { return nil }
+        return TrackedSatellite(
+            tle: tle,
+            satellite: Satellite(elements: elements),
+            epoch: epochDate(from: tle.line1)
+        )
+    }
+}
+
 struct VisibilityWindow {
     let satName: String
     let start: Date
