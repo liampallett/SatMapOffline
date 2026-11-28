@@ -25,6 +25,8 @@ struct ContentView: View {
     @FocusState private var searchFocused: Bool
     
     @State private var trackedSatellites: [TrackedSatellite] = []
+    @State private var satPositions: [String: CLLocationCoordinate2D] = [:]
+    
     @State private var coverage: Double?
     @State private var windows: [VisibilityWindow] = []
     
@@ -33,6 +35,19 @@ struct ContentView: View {
             Map(position: $position) {
                 if let pin {
                     Marker("Camp", coordinate: pin)
+                }
+                
+                if layer != .none {
+                    ForEach(trackedSatellites, id: \.tle.name) { ts in
+                        if let coord = satPositions[ts.tle.name] {
+                            Annotation(ts.tle.name, coordinate: coord) {
+                                Circle()
+                                    .fill(.yellow)
+                                    .frame(width: 8, height: 8)
+                            }
+                            .annotationTitles(.hidden)
+                        }
+                    }
                 }
             }
             .onTapGesture { tapPoint in
@@ -111,6 +126,19 @@ struct ContentView: View {
                 .padding(.horizontal)
             }
             .mapStyle(.standard(elevation: .realistic))
+        }
+        .task {
+            while !Task.isCancelled {
+                let now = Date()
+                var sats: [String: CLLocationCoordinate2D] = [:]
+                for ts in trackedSatellites {
+                    if let p = groundPoint(tracked: ts, at: now) {
+                        sats[ts.tle.name] = (CLLocationCoordinate2D(latitude: p.lat, longitude: p.lon))
+                    }
+                }
+                satPositions = sats
+                try? await Task.sleep(for: .milliseconds(8))
+            }
         }
         .task {
             do {

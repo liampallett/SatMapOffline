@@ -20,7 +20,21 @@
     },
   ],
   "files": [
-    { "kind": "folder", "path": "SatMapOffline", "target-membership": [ "SatMapOffline" ] },
+    {
+      "kind": "folder",
+      "path": "SatMapOffline",
+      "target-membership": [
+        "SatMapOffline",
+      ],
+      "membership-exceptions": [
+        {
+          "target": "SatMapOffline",
+          "exclusions": [
+            "Info.plist",
+          ],
+        },
+      ],
+    },
     { "kind": "folder", "path": "SatMapOfflineTests", "target-membership": [ "SatMapOfflineTests" ] },
     { "kind": "folder", "path": "SatMapOfflineUITests", "target-membership": [ "SatMapOfflineUITests" ] },
     {
@@ -59,6 +73,7 @@
         "DEVELOPMENT_TEAM": "5638S8WYBD",
         "ENABLE_PREVIEWS": "YES",
         "GENERATE_INFOPLIST_FILE": "YES",
+        "INFOPLIST_FILE": "SatMapOffline/Info.plist",
         "INFOPLIST_KEY_NSLocationWhenInUseUsageDescription": "Uses your GPS (works without signal) to check satellite coverage where you are.",
         "INFOPLIST_KEY_UIApplicationSceneManifest_Generation": "YES",
         "INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents": "YES",

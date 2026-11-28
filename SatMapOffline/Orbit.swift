@@ -142,3 +142,13 @@ func visibilityWindows(trackedSats: [TrackedSatellite], lat: Double, lon: Double
     let coverage = Double(covered.filter { $0 }.count) / Double(covered.count)
     return (windows: windows.sorted { $0.start < $1.start }, coverage: coverage)
 }
+
+func groundPoint(tracked: TrackedSatellite, at date: Date) -> (lat: Double, lon: Double)? {
+    guard let pos = try? propagate(tracked, at: date) else {
+        return nil
+    }
+    let ecef = temeToECEF(pos, gmst: gmst(at: date))
+    let (lat, lon, _) = ecefToLatLonAlt(ecef)
+    
+    return (lat, lon)
+}
