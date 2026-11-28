@@ -24,7 +24,7 @@ struct ContentView: View {
             }
             .overlay(alignment: .bottom) {
                 if let pin {
-                    Text("\(String(format: "%.4f", pin.latitude)), \(String(format: "%.4f", pin.longitude))")
+                    Text("Lat: \(String(format: "%.4f", pin.latitude)), Lon: \(String(format: "%.4f", pin.longitude))")
                         .padding()
                         .background(.ultraThinMaterial, in: Capsule())
                         .padding(.bottom, 40)
@@ -35,6 +35,7 @@ struct ContentView: View {
             do {
                 let tles = try await loadTLEs(group: "globalstar", maxAge: 2 * 60 * 60)
                 print(tles.count, tles.first?.name ?? "none")
+                print(epochDate(from: tles[0].line1))
             } catch {
                 print("Error: ", error)
             }
