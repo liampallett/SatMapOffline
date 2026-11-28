@@ -22,6 +22,22 @@ struct ContentView: View {
             .onTapGesture { tapPoint in
                 pin = proxy.convert(tapPoint, from: .local)
             }
+            .overlay(alignment: .bottom) {
+                if let pin {
+                    Text("\(String(format: "%.4f", pin.latitude)), \(String(format: "%.4f", pin.longitude))")
+                        .padding()
+                        .background(.ultraThinMaterial, in: Capsule())
+                        .padding(.bottom, 40)
+                }
+            }
+        }
+        .task {
+            do {
+                let test = try await fetchTLEGroup(group: "globalstar")
+                print(test.prefix(300))
+            } catch {
+                print("Error: ", error)
+            }
         }
     }
 }
