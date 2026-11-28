@@ -28,10 +28,16 @@ struct SatelliteOverlay: View {
                     let r: CGFloat = 4
                     let dot = Path(ellipseIn: CGRect(x: pt.x - r, y: pt.y - r, width: r * 2, height: r * 2))
 
+                    // Followed satellite: shade the patch of ground it can reach.
                     if isHighlighted {
-                        let hr: CGFloat = 12   // halo radius
-                        let halo = Path(ellipseIn: CGRect(x: pt.x - hr, y: pt.y - hr, width: hr * 2, height: hr * 2))
-                        ctx.fill(halo, with: .color(.gray.opacity(0.4)))
+                        var area = Path()
+                        for edge in footprint(lat: p.lat, lon: p.lon, altitude: p.alt) {
+                            guard let edgePt = proxy.convert(CLLocationCoordinate2D(latitude: edge.lat, longitude: edge.lon), to: .local)
+                            else { continue }
+                            if area.isEmpty { area.move(to: edgePt) } else { area.addLine(to: edgePt) }
+                        }
+                        area.closeSubpath()
+                        ctx.fill(area, with: .color(.gray.opacity(0.3)))
                     }
                     
                     ctx.fill(dot, with: .color(ts.constellation.color))

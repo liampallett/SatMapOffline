@@ -187,3 +187,38 @@ func passStatus(_ windows: [VisibilityWindow], at now: Date) -> (current: Visibi
     let next = current == nil ? windows.first { $0.start > now } : nil
     return (current, next)
 }
+
+/// How far a satellite can "see", as the angle at Earth's centre (radians) between the
+/// point directly below it and the edge of its footprint.
+///
+/// δ = arccos( R·cos ε / (R + h) ) − ε
+/// R = Earth radius (km), h = altitude (km), ε = minimum usable elevation angle.
+/// ~0.46 rad (~26°, ~2,900 km radius) for Globalstar at ~1,414 km with ε = 10°.
+func footprintAngle(altitude h: Double, minElevation: Double = 10) -> Double {
+    let R = 6371.0
+    let eps = minElevation * .pi / 180
+    return acos(R * cos(eps) / (R + h)) - eps
+}
+
+/// The outline of a satellite's coverage footprint on the ground (degrees).
+///
+/// Walks round the edge: for each bearing θ, the point an angular distance δ away from
+/// the sub-satellite point (φ₁, λ₁) on a sphere is
+///   φ₂ = asin( sin φ₁·cos δ + cos φ₁·sin δ·cos θ )
+///   λ₂ = λ₁ + atan2( sin θ·sin δ·cos φ₁, cos δ − sin φ₁·sin φ₂ )
+/// Drawing these points (rather than a circle) keeps the shape correct on a flat
+/// Mercator map, where footprints stretch towards the poles.
+func footprint(lat: Double, lon: Double, altitude: Double, minElevation: Double = 10, steps: Int = 64) -> [(lat: Double, lon: Double)] {
+    let delta = footprintAngle(altitude: altitude, minElevation: minElevation)
+    let phi1 = lat * .pi / 180
+    let lambda1 = lon * .pi / 180
+
+    return (0..<steps).map { i in
+        let theta = Double(i) / Double(steps) * 2 * .pi
+        let phi2 = asin(sin(phi1) * cos(delta) + cos(phi1) * sin(delta) * cos(theta))
+        let lambda2 = lambda1 + atan2(sin(theta) * sin(delta) * cos(phi1),
+                                      cos(delta) - sin(phi1) * sin(phi2))
+        return (lat: phi2 * 180 / .pi, lon: lambda2 * 180 / .pi)
+    }
+}
+

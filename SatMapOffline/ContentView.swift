@@ -143,16 +143,14 @@ struct ContentView: View {
                   let sat = trackedSatellites.first(where: { $0.tle.name == name })
             else { return }
 
-            let distance: Double = 8_000_000   // metres. Enough to see a footprint, tweak to taste
-
             // Following makes the card grow, which changes the map's safe area. Starting
             // the camera move in the same instant gets it cut short, so let layout settle.
             try? await Task.sleep(for: .milliseconds(100))
 
             // 1. Fly out to the satellite
-            if let p = groundPoint(tracked: sat, at: Date().addingTimeInterval(1.5)) {
+            if let region = footprintRegion(of: sat, at: Date().addingTimeInterval(1.5)) {
                 withAnimation(.easeInOut(duration: 1.5)) {
-                    position = .camera(MapCamera(centerCoordinate: CLLocationCoordinate2D(latitude: p.lat, longitude: p.lon), distance: distance))
+                    position = .region(region)
                 }
             }
             try? await Task.sleep(for: .seconds(1.5))
@@ -163,9 +161,9 @@ struct ContentView: View {
                     followed = nil
                     break
                 }
-                if let p = groundPoint(tracked: sat, at: Date().addingTimeInterval(0.15)) {
+                if let region = footprintRegion(of: sat, at: Date().addingTimeInterval(0.15)) {
                     withAnimation(.linear(duration: 0.15)) {
-                        position = .camera(MapCamera(centerCoordinate: CLLocationCoordinate2D(latitude: p.lat, longitude: p.lon), distance: distance))
+                        position = .region(region)
                     }
                 }
                 try? await Task.sleep(for: .seconds(0.15))
@@ -174,6 +172,21 @@ struct ContentView: View {
     }
     
     
+    /// A map region centred on the satellite that fits its whole footprint, with some padding.
+    private func footprintRegion(of sat: TrackedSatellite, at date: Date) -> MKCoordinateRegion? {
+        guard let p = groundPoint(tracked: sat, at: date) else { return nil }
+        let radiusDegrees = footprintAngle(altitude: p.alt) * 180 / .pi
+        let padding = 1.4   // room around the edge, and for the card covering the bottom
+        let latSpan = 2 * radiusDegrees * padding
+        // On a Mercator map, a degree of longitude covers less ground away from the
+        // equator, so the same physical width needs a wider longitude span.
+        let lonSpan = min(latSpan / max(cos(p.lat * .pi / 180), 0.1), 360)
+        return MKCoordinateRegion(
+            center: CLLocationCoordinate2D(latitude: p.lat, longitude: p.lon),
+            span: MKCoordinateSpan(latitudeDelta: latSpan, longitudeDelta: lonSpan)
+        )
+    }
+
     /// The satellite dot closest to a tap, if one is within fingertip range.
     private func satellite(near tap: CGPoint, in sats: [TrackedSatellite], proxy: MapProxy) -> TrackedSatellite? {
         let now = Date()
