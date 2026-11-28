@@ -25,6 +25,9 @@ struct ContentView: View {
     @State private var windows: [VisibilityWindow] = []
     
     @State private var followed: String?
+    /// Ground tracks by satellite name. Recomputed every minute, not every frame:
+    /// paths barely change in a minute, and propagating them is the expensive part.
+    @State private var tracks: [String: [CLLocationCoordinate2D]] = [:]
     
     var body: some View {
         // Read here, at the top of body, so SwiftUI rebuilds the view (and the Canvas
@@ -40,7 +43,7 @@ struct ContentView: View {
             .onTapGesture { tapPoint in
                 // Tapping a satellite dot follows it; tapping anywhere else drops the pin.
                 if let sat = satellite(near: tapPoint, in: visibleSatellites, proxy: proxy) {
-                    followed = sat.tle.name
+                    startFollowing(sat.tle.name)
                 } else {
                     pin = proxy.convert(tapPoint, from: .local)
                 }
@@ -50,7 +53,7 @@ struct ContentView: View {
                     .onChanged { _ in stopFollowing() }
             )
             .overlay {
-                SatelliteOverlay(proxy: proxy, satellites: visibleSatellites, followed: followed)
+                SatelliteOverlay(proxy: proxy, satellites: visibleSatellites, followed: followed, tracks: tracks)
             }
             .safeAreaInset(edge: .bottom) {
                 VStack(alignment: .leading, spacing: 12) {
@@ -61,7 +64,7 @@ struct ContentView: View {
                             satellites: trackedSatellites,
                             pin: pin,
                             followed: followed,
-                            onFollow: { followed = $0 },
+                            onFollow: { startFollowing($0) },
                             onStop: { stopFollowing() }
                         )
                     }
@@ -107,6 +110,10 @@ struct ContentView: View {
                 .padding(.horizontal)
             }
             .mapStyle(.standard(elevation: .realistic))
+            // Switching to "Map only" hides the satellites, so stop following too.
+            .onChange(of: layer) {
+                if layer == .none { stopFollowing() }
+            }
         }
         .task {
             var all: [TrackedSatellite] = []
@@ -137,6 +144,22 @@ struct ContentView: View {
         }
         .task(id: pin.map { [$0.latitude, $0.longitude] }) {
             if let pin { runScan(at: pin) }
+        }
+        // Path for the followed satellite only. Recomputed every minute, not every frame.
+        .task(id: "\(layer.rawValue)|\(followed ?? "")|\(trackedSatellites.count)") {
+            while !Task.isCancelled {
+                var fresh: [String: [CLLocationCoordinate2D]] = [:]
+                if layer != .none, let name = followed,
+                   let sat = trackedSatellites.first(where: { $0.tle.name == name }) {
+                    let now = Date()
+                    // 30 min behind to 60 min ahead, a point every 2 min.
+                    fresh[name] = groundTrack(of: sat, from: now.addingTimeInterval(-30 * 60),
+                                              to: now.addingTimeInterval(60 * 60), step: 120)
+                        .map { CLLocationCoordinate2D(latitude: $0.lat, longitude: $0.lon) }
+                }
+                tracks = fresh
+                try? await Task.sleep(for: .seconds(60))
+            }
         }
         .task(id: followed) {
             guard let name = followed,
@@ -200,6 +223,12 @@ struct ContentView: View {
               closest.distance <= 22
         else { return nil }
         return closest.sat
+    }
+
+    /// Follow a satellite, switching the satellites layer back on if it was hidden.
+    private func startFollowing(_ name: String) {
+        if layer == .none { layer = .satellites }
+        followed = name
     }
 
     /// Stop following. (A brief stutter can remain from MapKit's in-flight camera

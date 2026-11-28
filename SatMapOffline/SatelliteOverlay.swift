@@ -14,12 +14,38 @@ struct SatelliteOverlay: View {
     let proxy: MapProxy
     let satellites: [TrackedSatellite]
     let followed: String?
+    let tracks: [String: [CLLocationCoordinate2D]]
 
     var body: some View {
         TimelineView(.animation) { context in
             let highlighted = followed
             
-            Canvas { ctx, _ in
+            Canvas { ctx, size in
+                // Paths first, so dots draw on top of them.
+                for ts in satellites {
+                    guard let track = tracks[ts.tle.name] else { continue }
+                    let isFollowed = ts.tle.name == highlighted
+                    var line = Path()
+                    var previous: (coord: CLLocationCoordinate2D, pt: CGPoint)?
+                    for coord in track {
+                        guard let pt = proxy.convert(coord, to: .local) else { previous = nil; continue }
+                        // Start a new segment instead of drawing a line across the whole map when
+                        // the path crosses the 180° line, or when the zoomed-out map wraps and
+                        // neighbouring points land on different copies of the world.
+                        if let previous,
+                           abs(coord.longitude - previous.coord.longitude) < 180,
+                           abs(pt.x - previous.pt.x) < size.width / 2 {
+                            line.addLine(to: pt)
+                        } else {
+                            line.move(to: pt)
+                        }
+                        previous = (coord, pt)
+                    }
+                    ctx.stroke(line,
+                               with: .color(ts.constellation.color.opacity(isFollowed ? 0.9 : 0.35)),
+                               lineWidth: isFollowed ? 2 : 1)
+                }
+
                 for ts in satellites {
                     guard let p = groundPoint(tracked: ts, at: context.date),
                           let pt = proxy.convert(CLLocationCoordinate2D(latitude: p.lat, longitude: p.lon), to: .local)

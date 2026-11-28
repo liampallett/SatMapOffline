@@ -222,3 +222,10 @@ func footprint(lat: Double, lon: Double, altitude: Double, minElevation: Double 
     }
 }
 
+/// Points on the ground beneath a satellite between two times, for drawing its path.
+func groundTrack(of tracked: TrackedSatellite, from start: Date, to end: Date, step: TimeInterval) -> [(lat: Double, lon: Double)] {
+    stride(from: start, through: end, by: step).compactMap { t in
+        groundPoint(tracked: tracked, at: t).map { (lat: $0.lat, lon: $0.lon) }
+    }
+}
+
