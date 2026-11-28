@@ -46,7 +46,9 @@ struct ContentView: View {
             .safeAreaInset(edge: .bottom) {
                 VStack(alignment: .leading, spacing: 12) {
                     if !coverage.isEmpty {
-                        CoverageCard(coverage: coverage, windows: windows)
+                        CoverageCard(coverage: coverage, windows: windows) { name in
+                            followed = name
+                        }
                     }
                     
                     HStack(spacing: 8) {
@@ -120,6 +122,35 @@ struct ContentView: View {
         }
         .task(id: pin.map { [$0.latitude, $0.longitude] }) {
             if let pin { runScan(at: pin) }
+        }
+        .task(id: followed) {
+            guard let name = followed,
+                  let sat = trackedSatellites.first(where: { $0.tle.name == name })
+            else { return }
+
+            let distance: Double = 8_000_000   // metres. Enough to see a footprint, tweak to taste
+
+            // 1. Fly out to the satellite
+            if let p = groundPoint(tracked: sat, at: Date().addingTimeInterval(1.5)) {
+                withAnimation(.easeInOut(duration: 1.5)) {
+                    position = .camera(MapCamera(centerCoordinate: CLLocationCoordinate2D(latitude: p.lat, longitude: p.lon), distance: distance))
+                }
+            }
+            try? await Task.sleep(for: .seconds(1.5))
+
+            // 2. Track it
+            while !Task.isCancelled {
+                if position.positionedByUser {
+                    followed = nil
+                    break
+                }
+                if let p = groundPoint(tracked: sat, at: Date().addingTimeInterval(0.15)) {
+                    withAnimation(.linear(duration: 0.15)) {
+                        position = .camera(MapCamera(centerCoordinate: CLLocationCoordinate2D(latitude: p.lat, longitude: p.lon), distance: distance))
+                    }
+                }
+                try? await Task.sleep(for: .seconds(0.15))
+            }
         }
     }
     
