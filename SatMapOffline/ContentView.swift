@@ -32,31 +32,59 @@ struct ContentView: View {
                 pin = proxy.convert(tapPoint, from: .local)
             }
             .safeAreaInset(edge: .bottom) {
-                HStack(spacing: 8) {
-                    Button {
-                        Task { await locateUser() }
-                    } label: {
-                        circleIcon("location.fill")
+                VStack(alignment: .leading, spacing: 4) {
+                    if let coverage {
+                        VStack(alignment: .leading, spacing: 4) {
+                            let coverageText = coverage.formatted(.percent.precision(.fractionLength(0)))
+                            Text("Globalstar coverage (next 12hrs): \(coverageText)")
+                            if let nextWindow {
+                                let name = nextWindow.satName
+                                let start = nextWindow.start.formatted(date: .omitted, time: .shortened)
+                                let end = nextWindow.end.formatted(date: .omitted, time: .shortened)
+                                let minutes = Int(nextWindow.end.timeIntervalSince(nextWindow.start) / 60)
+                                let elevation = Int(nextWindow.maxElevation)
+                                if nextWindow.start <= Date() {
+                                    Text("Overhead now: \(name) until \(end)")
+                                        .font(.subheadline)
+                                        .foregroundStyle(.secondary)
+                                } else {
+                                    Text("Next pass: \(name) at \(start): \(minutes), peak \(elevation) km")
+                                        .font(.subheadline)
+                                        .foregroundStyle(.secondary)
+                                }
+                            }
+                        }
+                        .padding()
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 20))
                     }
-
-                    TextField("Search a place", text: $searchQuery)
-                        .textFieldStyle(.plain)
-                        .submitLabel(.search)
-                        .focused($searchFocused)
-                        .onSubmit { Task { await searchPlace() } }
-                        .padding(.horizontal, 20)
-                        .frame(height: 50)
-                        .contentShape(Capsule())
-                        .onTapGesture { searchFocused = true }
-                        .background(.ultraThinMaterial, in: Capsule())
-
-                    Button {
-                        Task { await searchPlace() }
-                    } label: {
-                        circleIcon("magnifyingglass")
+                    
+                    HStack(spacing: 8) {
+                        Button {
+                            Task { await locateUser() }
+                        } label: {
+                            circleIcon("location.fill")
+                        }
+                        
+                        TextField("Search a place", text: $searchQuery)
+                            .textFieldStyle(.plain)
+                            .submitLabel(.search)
+                            .focused($searchFocused)
+                            .onSubmit { Task { await searchPlace() } }
+                            .padding(.horizontal, 20)
+                            .frame(height: 50)
+                            .contentShape(Capsule())
+                            .onTapGesture { searchFocused = true }
+                            .background(.ultraThinMaterial, in: Capsule())
+                        
+                        Button {
+                            Task { await searchPlace() }
+                        } label: {
+                            circleIcon("magnifyingglass")
+                        }
                     }
+                    .padding(.horizontal)
                 }
-                .padding(.horizontal)
             }
         }
         .task {
