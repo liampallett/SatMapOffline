@@ -13,8 +13,13 @@ struct ContentView: View {
     @State private var locationManager = CLLocationManager()
     @State private var position: MapCameraPosition = .automatic
     @State private var pin: CLLocationCoordinate2D?
+    
     @State private var searchQuery: String = ""
     @FocusState private var searchFocused: Bool
+    
+    @State private var tles: [TLE] = []
+    @State private var coverage: Double?
+    @State private var nextWindow: VisibilityWindow?
     
     var body: some View {
         MapReader { proxy in
@@ -55,31 +60,11 @@ struct ContentView: View {
             }
         }
         .task {
-            do {
-                let tles = try await loadTLEs(group: "globalstar", maxAge: 2 * 60 * 60)
-                print(tles.count, tles.first?.name ?? "none")
-                
-                let now = Date()
-                let satPosition = try propagate(tles[0], at: now)
-                let ecef = temeToECEF(satPosition, gmst: gmst(at: now))
-                let latLonAlt = ecefToLatLonAlt(ecef)
-                print(latLonAlt)
-                
-                var cal = Calendar(identifier: .gregorian)
-                cal.timeZone = TimeZone(identifier: "UTC")!
-                let t = cal.date(from: DateComponents(year: 2026, month: 11, day: 29, hour: 5, minute: 8))!
-
-                let sat = temeToECEF(try propagate(tles[0], at: t), gmst: gmst(at: t))
-                let obs = observerECEF(lat: 53.3815, lon: -1.4817)
-                print(lookAngles(satECEF: sat, observerECEF: obs, lat: 53.3815, lon: -1.4817))
-                
-                let result = visibilityWindows(tles: tles, lat: 53.3815, lon: -1.4817,
-                                               from: Date(), to: Date().addingTimeInterval(12 * 3600))
-                print("Coverage:", result.coverage)
-                for w in result.windows.prefix(5) { print(w.satName, w.start, w.end, w.maxElevation) }
-            } catch {
-                print("Error: ", error)
-            }
+            do { tles = try await loadTLEs(group: "globalstar", maxAge: 2 * 60 * 60) }
+            catch { print("TLE load failed:", error) }
+        }
+        .task(id: pin.map { [$0.latitude, $0.longitude] }) {
+            if let pin { runScan(at: pin) }
         }
     }
     
@@ -118,6 +103,15 @@ struct ContentView: View {
             .frame(width: 50, height: 50)
             .contentShape(Circle())
             .background(.ultraThinMaterial, in: Circle())
+    }
+    
+    private func runScan(at pin: CLLocationCoordinate2D) {
+        guard !tles.isEmpty else { return }
+        let result = visibilityWindows(tles: tles, lat: pin.latitude, lon: pin.longitude, from: Date(), to: Date().addingTimeInterval(12 * 3600))
+        coverage = result.coverage
+        nextWindow = result.windows.first { $0.end > Date() }
+        
+        print(coverage ?? -1)
     }
 }
 
