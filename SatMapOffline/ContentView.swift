@@ -9,10 +9,16 @@ import CoreLocation
 import MapKit
 import SwiftUI
 
+enum MapLayer: String, CaseIterable, Identifiable {
+    case none = "Map only", satellites = "Satellites", paths = "Satellites + paths", heatmap = "Coverage heatmap"
+    var id: Self { self }
+}
+
 struct ContentView: View {
     @State private var locationManager = CLLocationManager()
     @State private var position: MapCameraPosition = .automatic
     @State private var pin: CLLocationCoordinate2D?
+    @State private var layer: MapLayer = .satellites
     
     @State private var searchQuery: String = ""
     @FocusState private var searchFocused: Bool
@@ -70,21 +76,32 @@ struct ContentView: View {
                             circleIcon("location.fill")
                         }
                         
-                        TextField("Search a place", text: $searchQuery)
-                            .textFieldStyle(.plain)
-                            .submitLabel(.search)
-                            .focused($searchFocused)
-                            .onSubmit { Task { await searchPlace() } }
-                            .padding(.horizontal, 20)
-                            .frame(height: 50)
-                            .contentShape(Capsule())
-                            .onTapGesture { searchFocused = true }
-                            .background(.fill.tertiary, in: Capsule())
+                        HStack {
+                            TextField("Search a place", text: $searchQuery)
+                                .textFieldStyle(.plain)
+                                .submitLabel(.search)
+                                .focused($searchFocused)
+                                .onSubmit { Task { await searchPlace() } }
+
+                            Button {
+                                Task { await searchPlace() }
+                            } label: {
+                                Image(systemName: "magnifyingglass")
+                                    .foregroundStyle(.white)
+                            }
+                        }
+                        .padding(.horizontal, 20)
+                        .frame(height: 50)
+                        .contentShape(Capsule())
+                        .onTapGesture { searchFocused = true }
+                        .background(.fill.tertiary, in: Capsule())
                         
-                        Button {
-                            Task { await searchPlace() }
+                        Menu {
+                            Picker("Layers", selection: $layer) {
+                                ForEach(MapLayer.allCases.filter { $0 != .heatmap }) { Text($0.rawValue).tag($0) }
+                            }
                         } label: {
-                            circleIcon("magnifyingglass")
+                            circleIcon("square.2.layers.3d")
                         }
                     }
                 }
@@ -92,6 +109,7 @@ struct ContentView: View {
                 .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 32))
                 .padding(.horizontal)
             }
+            .mapStyle(.standard(elevation: .realistic))
         }
         .task {
             do { tles = try await loadTLEs(group: "globalstar", maxAge: 2 * 60 * 60) }
