@@ -7,6 +7,7 @@
 
 import CoreLocation
 import MapKit
+import SatelliteKit
 import SwiftUI
 
 enum MapLayer: String, CaseIterable, Identifiable {
@@ -23,7 +24,7 @@ struct ContentView: View {
     @State private var searchQuery: String = ""
     @FocusState private var searchFocused: Bool
     
-    @State private var tles: [TLE] = []
+    @State private var trackedSatellites: [TrackedSatellite] = []
     @State private var coverage: Double?
     @State private var windows: [VisibilityWindow] = []
     
@@ -112,8 +113,22 @@ struct ContentView: View {
             .mapStyle(.standard(elevation: .realistic))
         }
         .task {
-            do { tles = try await loadTLEs(group: "globalstar", maxAge: 2 * 60 * 60) }
-            catch { print("TLE load failed:", error) }
+            do {
+                let tles = try await loadTLEs(group: "globalstar", maxAge: 2 * 60 * 60)
+                trackedSatellites = tles.compactMap { tle -> TrackedSatellite? in
+                    guard let elements = try? Elements(tle.name, tle.line1, tle.line2) else { return nil }
+                    
+                    return TrackedSatellite(
+                        tle: tle,
+                        satellite: Satellite(elements: elements),
+                        epoch: epochDate(from: tle.line1)
+                        
+                    )
+                }
+            }
+            catch {
+                print("TLE load failed:", error)
+            }
         }
         .task(id: pin.map { [$0.latitude, $0.longitude] }) {
             if let pin { runScan(at: pin) }
@@ -159,13 +174,18 @@ struct ContentView: View {
     }
     
     private func runScan(at pin: CLLocationCoordinate2D) {
-        guard !tles.isEmpty else { return }
-        let result = visibilityWindows(tles: tles, lat: pin.latitude, lon: pin.longitude, from: Date(), to: Date().addingTimeInterval(12 * 3600))
+        guard !trackedSatellites.isEmpty else { return }
+        let result = visibilityWindows(
+            trackedSats: trackedSatellites,
+            lat: pin.latitude,
+            lon: pin.longitude,
+            from: Date(),
+            to: Date().addingTimeInterval(12 * 3600)
+        )
         coverage = result.coverage
         windows = result.windows
     }
     
-    /// What to show right now: the visible satellite that stays up longest, otherwise the next pass.
     private func status(at now: Date) -> (current: VisibilityWindow?, next: VisibilityWindow?) {
         let current = windows
             .filter { $0.start <= now && $0.end > now }

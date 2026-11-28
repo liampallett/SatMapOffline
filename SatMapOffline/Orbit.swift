@@ -8,6 +8,12 @@
 import Foundation
 import SatelliteKit
 
+struct TrackedSatellite {
+    let tle: TLE
+    let satellite: Satellite
+    let epoch: Date
+}
+
 struct VisibilityWindow {
     let satName: String
     let start: Date
@@ -29,13 +35,9 @@ func epochDate(from line1: String) -> Date {
     return date
 }
 
-func propagate(_ tle: TLE, at date: Date) throws -> SIMD3<Double> {
-    let elements = try Elements(tle.name, tle.line1, tle.line2)
-    let sat = Satellite(elements: elements)
-    
-    let mins = date.timeIntervalSince(epochDate(from: tle.line1)) / 60
-    
-    let p = try sat.position(minsAfterEpoch: mins)
+func propagate(_ trackedSat: TrackedSatellite, at date: Date) throws -> SIMD3<Double> {
+    let mins = date.timeIntervalSince(trackedSat.epoch) / 60
+    let p = try trackedSat.satellite.position(minsAfterEpoch: mins)
     return SIMD3<Double>(p.x, p.y, p.z)
 }
 
@@ -102,18 +104,18 @@ func lookAngles(satECEF: SIMD3<Double>, observerECEF: SIMD3<Double>, lat: Double
     return (azimuth: azimuth, elevation: elevation)
 }
 
-func visibilityWindows(tles: [TLE], lat: Double, lon: Double, from: Date, to: Date, step: TimeInterval = 60, minElevation: Double = 10) -> (windows: [VisibilityWindow], coverage: Double) {
+func visibilityWindows(trackedSats: [TrackedSatellite], lat: Double, lon: Double, from: Date, to: Date, step: TimeInterval = 60, minElevation: Double = 10) -> (windows: [VisibilityWindow], coverage: Double) {
     var windows: [VisibilityWindow] = []
     let observer = observerECEF(lat: lat, lon: lon)
     let timeSteps = Array(stride(from: from, to: to, by: step))
     var covered = Array(repeating: false, count: timeSteps.count)
     
-    for tle in tles {
+    for trackedSat in trackedSats {
         var windowStart: Date? = nil
         var peak = 0.0
         
         for (i, t) in timeSteps.enumerated() {
-            guard let position = try? propagate(tle, at: t) else {
+            guard let position = try? propagate(trackedSat, at: t) else {
                 continue
             }
             let satECEF = temeToECEF(position, gmst: gmst(at: t))
@@ -126,14 +128,14 @@ func visibilityWindows(tles: [TLE], lat: Double, lon: Double, from: Date, to: Da
                 }
                 peak = max(peak, angles.elevation)
             } else if windowStart != nil {
-                windows.append(VisibilityWindow(satName: tle.name, start: windowStart!, end: t, maxElevation: peak))
+                windows.append(VisibilityWindow(satName: trackedSat.tle.name, start: windowStart!, end: t, maxElevation: peak))
                 windowStart = nil
                 peak = 0
             }
         }
         
         if windowStart != nil {
-            windows.append(VisibilityWindow(satName: tle.name, start: windowStart!, end: to, maxElevation: peak))
+            windows.append(VisibilityWindow(satName: trackedSat.tle.name, start: windowStart!, end: to, maxElevation: peak))
         }
     }
     
