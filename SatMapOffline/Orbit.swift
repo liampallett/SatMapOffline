@@ -31,3 +31,31 @@ func propagate(_ tle: TLE, at date: Date) throws -> SIMD3<Double> {
     let p = try sat.position(minsAfterEpoch: mins)
     return SIMD3<Double>(p.x, p.y, p.z)
 }
+
+func gmst(at date: Date) -> Double {
+    let jd = date.timeIntervalSince1970 / 86400 + 2440587.5 // Unix epoch
+    let daysSinceJ2000 = jd - 2451545.0
+    let gmstDeg = 280.46061837 + 360.98564736629 * daysSinceJ2000
+    let gmstDegWrapped = gmstDeg.truncatingRemainder(dividingBy: 360) + (gmstDeg < 0 ? 360 : 0)
+    let gmstRad = gmstDegWrapped * .pi / 180
+    return gmstRad
+}
+
+func temeToECEF(_ r: SIMD3<Double>, gmst theta: Double) -> SIMD3<Double> {
+    let cosTheta = cos(theta)
+    let sinTheta = sin(theta)
+    
+    let xE = cosTheta * r.x + sinTheta * r.y
+    let yE = -sinTheta * r.x + cosTheta * r.y
+    let zE = r.z
+    
+    return SIMD3<Double>(xE, yE, zE)
+}
+
+func ecefToLatLonAlt(_ r: SIMD3<Double>) -> (lat: Double, lon: Double, alt: Double) {
+    let lat = atan2(r.z, sqrt(r.x * r.x + r.y * r.y)) * (180 / .pi)
+    let lon = atan2(r.y, r.x) * (180 / .pi)
+    let alt = (r * r).sum().squareRoot() - 6371.0
+    
+    return (lat: lat, lon: lon, alt: alt)
+}

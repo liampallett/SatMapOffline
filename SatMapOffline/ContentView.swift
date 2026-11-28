@@ -35,7 +35,12 @@ struct ContentView: View {
             do {
                 let tles = try await loadTLEs(group: "globalstar", maxAge: 2 * 60 * 60)
                 print(tles.count, tles.first?.name ?? "none")
-                print(epochDate(from: tles[0].line1))
+                
+                let now = Date()
+                let position = try propagate(tles[0], at: now)
+                let ecef = temeToECEF(position, gmst: gmst(at: now))
+                let latLonAlt = ecefToLatLonAlt(ecef)
+                print(latLonAlt)
             } catch {
                 print("Error: ", error)
             }
