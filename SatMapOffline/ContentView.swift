@@ -72,6 +72,11 @@ struct ContentView: View {
                 let sat = temeToECEF(try propagate(tles[0], at: t), gmst: gmst(at: t))
                 let obs = observerECEF(lat: 53.3815, lon: -1.4817)
                 print(lookAngles(satECEF: sat, observerECEF: obs, lat: 53.3815, lon: -1.4817))
+                
+                let result = visibilityWindows(tles: tles, lat: 53.3815, lon: -1.4817,
+                                               from: Date(), to: Date().addingTimeInterval(12 * 3600))
+                print("Coverage:", result.coverage)
+                for w in result.windows.prefix(5) { print(w.satName, w.start, w.end, w.maxElevation) }
             } catch {
                 print("Error: ", error)
             }

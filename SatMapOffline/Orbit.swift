@@ -8,6 +8,13 @@
 import Foundation
 import SatelliteKit
 
+struct VisibilityWindow {
+    let satName: String
+    let start: Date
+    let end: Date
+    let maxElevation: Double
+}
+
 func epochDate(from line1: String) -> Date {
     let epoch = line1.dropFirst(18).prefix(14)
     
@@ -83,12 +90,53 @@ func lookAngles(satECEF: SIMD3<Double>, observerECEF: SIMD3<Double>, lat: Double
     let zenith = cos(phi) * cos(lambda) * rho.x + cos(phi) * sin(lambda) * rho.y + sin(phi) * rho.z
     
     let range = (rho * rho).sum().squareRoot()
-    let azimuth = atan2(east, -south)
-    let elevation = asin(zenith / range)
+    var azimuth = atan2(east, -south)
+    var elevation = asin(zenith / range)
+    
+    azimuth = (azimuth * 180 / .pi)
+    if azimuth < 0 {
+        azimuth = azimuth + 360
+    }
+    elevation = elevation  * 180 / .pi
     
     return (azimuth: azimuth, elevation: elevation)
 }
 
-// S = sin φ · cos λ · ρ.x + sin φ · sin λ · ρ.y − cos φ · ρ.z
-// E = −sin λ · ρ.x + cos λ · ρ.y
-// Z = cos φ · cos λ · ρ.x + cos φ · sin λ · ρ.y + sin φ · ρ.z
+func visibilityWindows(tles: [TLE], lat: Double, lon: Double, from: Date, to: Date, step: TimeInterval = 60, minElevation: Double = 10) -> (windows: [VisibilityWindow], coverage: Double) {
+    var windows: [VisibilityWindow] = []
+    let observer = observerECEF(lat: lat, lon: lon)
+    let timeSteps = Array(stride(from: from, to: to, by: step))
+    var covered = Array(repeating: false, count: timeSteps.count)
+    
+    for tle in tles {
+        var windowStart: Date? = nil
+        var peak = 0.0
+        
+        for (i, t) in timeSteps.enumerated() {
+            guard let position = try? propagate(tle, at: t) else {
+                continue
+            }
+            let satECEF = temeToECEF(position, gmst: gmst(at: t))
+            let angles = lookAngles(satECEF: satECEF, observerECEF: observer, lat: lat, lon: lon)
+            
+            if angles.elevation >= minElevation {
+                covered[i] = true
+                if windowStart == nil {
+                    windowStart = t
+                }
+                peak = max(peak, angles.elevation)
+            } else if windowStart != nil {
+                windows.append(VisibilityWindow(satName: tle.name, start: windowStart!, end: t, maxElevation: peak))
+                windowStart = nil
+                peak = 0
+            }
+        }
+        
+        if windowStart != nil {
+            windows.append(VisibilityWindow(satName: tle.name, start: windowStart!, end: to, maxElevation: peak))
+        }
+    }
+    
+    let coverage = Double(covered.filter { $0 }.count) / Double(covered.count)
+    return (windows: windows.sorted { $0.start < $1.start }, coverage: coverage)
+}
