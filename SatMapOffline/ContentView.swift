@@ -5,12 +5,16 @@
 //  Created by Liam Pallett on 2026-11-28.
 //
 
+import CoreLocation
 import MapKit
 import SwiftUI
 
 struct ContentView: View {
+    @State private var locationManager = CLLocationManager()
     @State private var position: MapCameraPosition = .automatic
     @State private var pin: CLLocationCoordinate2D?
+    @State private var searchQuery: String = ""
+    @FocusState private var searchFocused: Bool
     
     var body: some View {
         MapReader { proxy in
@@ -22,13 +26,32 @@ struct ContentView: View {
             .onTapGesture { tapPoint in
                 pin = proxy.convert(tapPoint, from: .local)
             }
-            .overlay(alignment: .bottom) {
-                if let pin {
-                    Text("Lat: \(String(format: "%.4f", pin.latitude)), Lon: \(String(format: "%.4f", pin.longitude))")
-                        .padding()
+            .safeAreaInset(edge: .bottom) {
+                HStack(spacing: 8) {
+                    Button {
+                        Task { await locateUser() }
+                    } label: {
+                        circleIcon("location.fill")
+                    }
+
+                    TextField("Search a place", text: $searchQuery)
+                        .textFieldStyle(.plain)
+                        .submitLabel(.search)
+                        .focused($searchFocused)
+                        .onSubmit { Task { await searchPlace() } }
+                        .padding(.horizontal, 20)
+                        .frame(height: 50)
+                        .contentShape(Capsule())
+                        .onTapGesture { searchFocused = true }
                         .background(.ultraThinMaterial, in: Capsule())
-                        .padding(.bottom, 40)
+
+                    Button {
+                        Task { await searchPlace() }
+                    } label: {
+                        circleIcon("magnifyingglass")
+                    }
                 }
+                .padding(.horizontal)
             }
         }
         .task {
@@ -37,14 +60,51 @@ struct ContentView: View {
                 print(tles.count, tles.first?.name ?? "none")
                 
                 let now = Date()
-                let position = try propagate(tles[0], at: now)
-                let ecef = temeToECEF(position, gmst: gmst(at: now))
+                let satPosition = try propagate(tles[0], at: now)
+                let ecef = temeToECEF(satPosition, gmst: gmst(at: now))
                 let latLonAlt = ecefToLatLonAlt(ecef)
                 print(latLonAlt)
             } catch {
                 print("Error: ", error)
             }
         }
+    }
+    
+    
+    private func locateUser() async {
+        locationManager.requestWhenInUseAuthorization()
+        do {
+            for try await update in CLLocationUpdate.liveUpdates() {
+                if let loc = update.location {
+                    let coord = loc.coordinate
+                    pin = coord
+                    position = .region(MKCoordinateRegion(center: coord, span: MKCoordinateSpan(latitudeDelta: 0.5, longitudeDelta: 0.5)))
+                    break
+                }
+            }
+        } catch { print("Location failed:", error) }
+    }
+    
+    private func searchPlace() async {
+        let request = MKLocalSearch.Request()
+        request.naturalLanguageQuery = searchQuery
+        
+        do {
+            let response = try await MKLocalSearch(request: request).start()
+            guard let item = response.mapItems.first else { return }
+            let coord = item.location.coordinate
+            pin = coord
+            position = .region(MKCoordinateRegion(center: coord, span: MKCoordinateSpan(latitudeDelta: 0.5, longitudeDelta: 0.5)))
+            searchFocused = false
+        } catch { print("Search failed:", error) }
+    }
+    
+    private func circleIcon(_ name: String) -> some View {
+        Image(systemName: name)
+            .font(.title3)
+            .frame(width: 50, height: 50)
+            .contentShape(Circle())
+            .background(.ultraThinMaterial, in: Circle())
     }
 }
 
