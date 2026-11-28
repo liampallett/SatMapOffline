@@ -19,7 +19,7 @@ struct ContentView: View {
     
     @State private var tles: [TLE] = []
     @State private var coverage: Double?
-    @State private var nextWindow: VisibilityWindow?
+    @State private var windows: [VisibilityWindow] = []
     
     var body: some View {
         MapReader { proxy in
@@ -32,31 +32,35 @@ struct ContentView: View {
                 pin = proxy.convert(tapPoint, from: .local)
             }
             .safeAreaInset(edge: .bottom) {
-                VStack(alignment: .leading, spacing: 4) {
+                VStack(alignment: .leading, spacing: 12) {
                     if let coverage {
                         VStack(alignment: .leading, spacing: 4) {
                             let coverageText = coverage.formatted(.percent.precision(.fractionLength(0)))
                             Text("Globalstar coverage (next 12hrs): \(coverageText)")
-                            if let nextWindow {
-                                let name = nextWindow.satName
-                                let start = nextWindow.start.formatted(date: .omitted, time: .shortened)
-                                let end = nextWindow.end.formatted(date: .omitted, time: .shortened)
-                                let minutes = Int(nextWindow.end.timeIntervalSince(nextWindow.start) / 60)
-                                let elevation = Int(nextWindow.maxElevation)
-                                if nextWindow.start <= Date() {
-                                    Text("Overhead now: \(name) until \(end)")
+                            TimelineView(.periodic(from: .now, by: 30)) { context in
+                                let state = status(at: context.date)
+                                if let current = state.current {
+                                    let end = current.end.formatted(date: .omitted, time: .shortened)
+                                    Text("Overhead now: \(current.satName) until \(end)")
+                                        .font(.subheadline)
+                                        .foregroundStyle(.secondary)
+                                } else if let next = state.next {
+                                    let start = next.start.formatted(date: .omitted, time: .shortened)
+                                    let minutes = Int(next.end.timeIntervalSince(next.start) / 60)
+                                    let elevation = Int(next.maxElevation)
+                                    Text("Next pass: \(next.satName) at \(start) · \(minutes) min · peak \(elevation)°")
                                         .font(.subheadline)
                                         .foregroundStyle(.secondary)
                                 } else {
-                                    Text("Next pass: \(name) at \(start): \(minutes), peak \(elevation) km")
+                                    Text("No passes left in this window. Drop the pin again to rescan.")
                                         .font(.subheadline)
                                         .foregroundStyle(.secondary)
                                 }
                             }
                         }
-                        .padding()
+                        .padding(.horizontal, 8)
+                        .padding(.top, 4)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 20))
                     }
                     
                     HStack(spacing: 8) {
@@ -75,7 +79,7 @@ struct ContentView: View {
                             .frame(height: 50)
                             .contentShape(Capsule())
                             .onTapGesture { searchFocused = true }
-                            .background(.ultraThinMaterial, in: Capsule())
+                            .background(.fill.tertiary, in: Capsule())
                         
                         Button {
                             Task { await searchPlace() }
@@ -83,8 +87,10 @@ struct ContentView: View {
                             circleIcon("magnifyingglass")
                         }
                     }
-                    .padding(.horizontal)
                 }
+                .padding(12)
+                .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 32))
+                .padding(.horizontal)
             }
         }
         .task {
@@ -128,18 +134,26 @@ struct ContentView: View {
     private func circleIcon(_ name: String) -> some View {
         Image(systemName: name)
             .font(.title3)
+            .foregroundStyle(.white)
             .frame(width: 50, height: 50)
             .contentShape(Circle())
-            .background(.ultraThinMaterial, in: Circle())
+            .background(.fill.tertiary, in: Circle())
     }
     
     private func runScan(at pin: CLLocationCoordinate2D) {
         guard !tles.isEmpty else { return }
         let result = visibilityWindows(tles: tles, lat: pin.latitude, lon: pin.longitude, from: Date(), to: Date().addingTimeInterval(12 * 3600))
         coverage = result.coverage
-        nextWindow = result.windows.first { $0.end > Date() }
-        
-        print(coverage ?? -1)
+        windows = result.windows
+    }
+    
+    /// What to show right now: the visible satellite that stays up longest, otherwise the next pass.
+    private func status(at now: Date) -> (current: VisibilityWindow?, next: VisibilityWindow?) {
+        let current = windows
+            .filter { $0.start <= now && $0.end > now }
+            .max { $0.end < $1.end }
+        let next = current == nil ? windows.first { $0.start > now } : nil
+        return (current, next)
     }
 }
 
