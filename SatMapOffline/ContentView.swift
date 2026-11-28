@@ -33,8 +33,9 @@ struct ContentView: View {
         }
         .task {
             do {
-                let test = try await fetchTLEGroup(group: "globalstar")
-                print(test.prefix(300))
+                let globalstar = try await fetchTLEGroup(group: "globalstar")
+                let tles = parseTLEs(globalstar)
+                print(tles.count, tles.first?.name ?? "none")
             } catch {
                 print("Error: ", error)
             }
