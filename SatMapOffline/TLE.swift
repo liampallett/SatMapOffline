@@ -39,3 +39,34 @@ func parseTLEs(_ text: String) -> [TLE] {
     return result
 }
 
+func loadTLEs(group: String, maxAge: TimeInterval) async throws -> [TLE] {
+    let fm = FileManager.default
+    let cacheFileURL = fm
+        .urls(for: .cachesDirectory, in: .userDomainMask)[0]
+        .appending(path: "\(group).tle")
+    
+    if fm.fileExists(atPath: cacheFileURL.path),
+       let attrs = try? fm.attributesOfItem(atPath: cacheFileURL.path),
+       let modified = attrs[.modificationDate] as? Date,
+       Date().timeIntervalSince(modified) < maxAge {
+        let groupText = try String(contentsOf: cacheFileURL, encoding: .utf8)
+        let parsed = parseTLEs(groupText)
+        return parsed
+    }
+    do {
+        let groupText = try await fetchTLEGroup(group: group)
+        try groupText.write(to: cacheFileURL, atomically: true, encoding: .utf8)
+        let parsed = parseTLEs(groupText)
+        return parsed
+    } catch {
+        print("Network failed, using stale cache:", error)
+        if fm.fileExists(atPath: cacheFileURL.path) {
+            let groupText = try String(contentsOf: cacheFileURL, encoding: .utf8)
+            let parsed = parseTLEs(groupText)
+            return parsed
+        } else {
+            throw error
+        }
+    }
+}
+
