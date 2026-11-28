@@ -11,16 +11,18 @@ import SatelliteKit
 struct TrackedSatellite {
     let tle: TLE
     let satellite: Satellite
+    let constellation: Constellation
     let epoch: Date
 }
 
 /// Parse each TLE into a ready-to-propagate satellite, skipping any that fail.
-func track(_ tles: [TLE]) -> [TrackedSatellite] {
+func track(_ tles: [TLE], as constellation: Constellation) -> [TrackedSatellite] {
     tles.compactMap { tle -> TrackedSatellite? in
         guard let elements = try? Elements(tle.name, tle.line1, tle.line2) else { return nil }
         return TrackedSatellite(
             tle: tle,
             satellite: Satellite(elements: elements),
+            constellation: constellation,
             epoch: epochDate(from: tle.line1)
         )
     }

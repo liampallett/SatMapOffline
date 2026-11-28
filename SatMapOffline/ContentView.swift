@@ -26,7 +26,7 @@ struct ContentView: View {
     
     @State private var trackedSatellites: [TrackedSatellite] = []
     
-    @State private var coverage: Double?
+    @State private var coverage: [Constellation:Double] = [:]
     @State private var windows: [VisibilityWindow] = []
     
     var body: some View {
@@ -53,7 +53,7 @@ struct ContentView: View {
                             guard let pt = proxy.convert(CLLocationCoordinate2D(latitude: p.lat, longitude: p.lon), to: .local) else { continue }
                             let r: CGFloat = 4
                             let dot = Path(ellipseIn: CGRect(x: pt.x - r, y: pt.y - r, width: r * 2, height: r * 2))
-                            ctx.fill(dot, with: .color(.yellow))
+                            ctx.fill(dot, with: .color(ts.constellation.color))
                             ctx.stroke(dot, with: .color(.white), lineWidth: 1)
                         }
                     }
@@ -62,10 +62,17 @@ struct ContentView: View {
             }
             .safeAreaInset(edge: .bottom) {
                 VStack(alignment: .leading, spacing: 12) {
-                    if let coverage {
+                    if !coverage.isEmpty {
                         VStack(alignment: .leading, spacing: 4) {
-                            let coverageText = coverage.formatted(.percent.precision(.fractionLength(0)))
-                            Text("Globalstar coverage (next 12hrs): \(coverageText)")
+                            HStack {
+                                ForEach(Constellation.allCases, id: \.self) { constellation in
+                                    if let value = coverage[constellation] {
+                                        Text("\(constellation.name) \(value.formatted(.percent.precision(.fractionLength(0))))")
+                                            .foregroundStyle(constellation.color)
+                                    }
+                                }
+                            }
+                            
                             TimelineView(.periodic(from: .now, by: 30)) { context in
                                 let state = status(at: context.date)
                                 if let current = state.current {
@@ -135,19 +142,30 @@ struct ContentView: View {
             .mapStyle(.standard(elevation: .realistic))
         }
         .task {
-            let group = "globalstar"
+            var all: [TrackedSatellite] = []
+            var stale: [Constellation] = []
+            
             let maxAge: TimeInterval = 2 * 60 * 60
             
-            // 1. Show whatever's cached straight away, however old.
-            let cached = cachedTLEs(group: group)
-            if let cached { trackedSatellites = track(cached.tles) }
+            for constellation in Constellation.allCases {
+                // 1. Show whatever's cached straight away, however old.
+                let cached = cachedTLEs(group: constellation.celestrakGroup)
+                if let cached { all += track(cached.tles, as: constellation) }
+                
+                // 2. If there's no cache or it's stale, refresh in the background.
+                //    If that fails (e.g. no signal), we just keep showing the cache.
+                let isStale = cached.map { $0.age > maxAge } ?? true
+                if isStale {
+                    stale.append(constellation)
+                }
+            }
+            trackedSatellites = all
             
-            // 2. If there's no cache or it's stale, refresh in the background.
-            //    If that fails (e.g. no signal), we just keep showing the cache.
-            let isStale = cached.map { $0.age > maxAge } ?? true
-            if isStale {
-                do { trackedSatellites = track(try await refreshTLEs(group: group)) }
-                catch { print("TLE refresh failed, keeping cached data:", error) }
+            for constellation in stale {
+                do {
+                    let fresh = track(try await refreshTLEs(group: constellation.celestrakGroup), as: constellation)
+                    trackedSatellites = trackedSatellites.filter{ $0.constellation != constellation } + fresh
+                } catch { print("TLE refresh failed, keeping cached data:", error) }
             }
         }
         .task(id: pin.map { [$0.latitude, $0.longitude] }) {
@@ -195,15 +213,22 @@ struct ContentView: View {
     
     private func runScan(at pin: CLLocationCoordinate2D) {
         guard !trackedSatellites.isEmpty else { return }
-        let result = visibilityWindows(
-            trackedSats: trackedSatellites,
-            lat: pin.latitude,
-            lon: pin.longitude,
-            from: Date(),
-            to: Date().addingTimeInterval(12 * 3600)
-        )
-        coverage = result.coverage
-        windows = result.windows
+        var allWindows: [VisibilityWindow] = []
+        
+        for constellation in Constellation.allCases {
+            let result = visibilityWindows(
+                trackedSats: trackedSatellites.filter { $0.constellation == constellation },
+                lat: pin.latitude,
+                lon: pin.longitude,
+                from: Date(),
+                to: Date().addingTimeInterval(12 * 3600)
+            )
+            
+            coverage[constellation] = result.coverage
+            allWindows += result.windows
+        }
+        
+        windows = allWindows.sorted { $0.start < $1.start }
     }
     
     private func status(at now: Date) -> (current: VisibilityWindow?, next: VisibilityWindow?) {
