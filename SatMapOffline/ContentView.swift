@@ -64,6 +64,14 @@ struct ContentView: View {
                 let ecef = temeToECEF(satPosition, gmst: gmst(at: now))
                 let latLonAlt = ecefToLatLonAlt(ecef)
                 print(latLonAlt)
+                
+                var cal = Calendar(identifier: .gregorian)
+                cal.timeZone = TimeZone(identifier: "UTC")!
+                let t = cal.date(from: DateComponents(year: 2026, month: 11, day: 29, hour: 5, minute: 8))!
+
+                let sat = temeToECEF(try propagate(tles[0], at: t), gmst: gmst(at: t))
+                let obs = observerECEF(lat: 53.3815, lon: -1.4817)
+                print(lookAngles(satECEF: sat, observerECEF: obs, lat: 53.3815, lon: -1.4817))
             } catch {
                 print("Error: ", error)
             }

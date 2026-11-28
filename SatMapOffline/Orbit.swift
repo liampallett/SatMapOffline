@@ -59,3 +59,36 @@ func ecefToLatLonAlt(_ r: SIMD3<Double>) -> (lat: Double, lon: Double, alt: Doub
     
     return (lat: lat, lon: lon, alt: alt)
 }
+
+func observerECEF(lat: Double, lon: Double) -> SIMD3<Double> {
+    let phi = lat * .pi / 180
+    let lambda = lon * .pi / 180
+    
+    let earthRadius = 6371.0
+    
+    let x = earthRadius * cos(phi) * cos(lambda)
+    let y = earthRadius * cos(phi) * sin(lambda)
+    let z = earthRadius * sin(phi)
+    
+    return SIMD3<Double>(x, y, z)
+}
+
+func lookAngles(satECEF: SIMD3<Double>, observerECEF: SIMD3<Double>, lat: Double, lon: Double) -> (azimuth: Double, elevation: Double) {
+    let rho = satECEF - observerECEF
+    let phi = lat * .pi / 180
+    let lambda = lon * .pi / 180
+    
+    let south = sin(phi) * cos(lambda) * rho.x + sin(phi) * sin(lambda) * rho.y - cos(phi) * rho.z
+    let east = -sin(lambda) * rho.x + cos(lambda) * rho.y
+    let zenith = cos(phi) * cos(lambda) * rho.x + cos(phi) * sin(lambda) * rho.y + sin(phi) * rho.z
+    
+    let range = (rho * rho).sum().squareRoot()
+    let azimuth = atan2(east, -south)
+    let elevation = asin(zenith / range)
+    
+    return (azimuth: azimuth, elevation: elevation)
+}
+
+// S = sin φ · cos λ · ρ.x + sin φ · sin λ · ρ.y − cos φ · ρ.z
+// E = −sin λ · ρ.x + cos λ · ρ.y
+// Z = cos φ · cos λ · ρ.x + cos φ · sin λ · ρ.y + sin φ · ρ.z
