@@ -28,11 +28,15 @@ struct ContentView: View {
     /// Ground tracks by satellite name. Recomputed every minute, not every frame:
     /// paths barely change in a minute, and propagating them is the expensive part.
     @State private var tracks: [String: [CLLocationCoordinate2D]] = [:]
+    /// Constellations switched on in the layers menu. Applies to every layer and the card.
+    @State private var enabledConstellations = Set(Constellation.allCases)
     
     var body: some View {
         // Read here, at the top of body, so SwiftUI rebuilds the view (and the Canvas
         // gets fresh data) whenever the satellites load or the layer changes.
-        let visibleSatellites = layer == .none ? [] : trackedSatellites
+        let enabledSatellites = trackedSatellites.filter { enabledConstellations.contains($0.constellation) }
+        let visibleSatellites = layer == .none ? [] : enabledSatellites
+        let enabledNames = Set(enabledSatellites.map(\.tle.name))
         
         MapReader { proxy in
             Map(position: $position) {
@@ -53,14 +57,14 @@ struct ContentView: View {
                     .onChanged { _ in stopFollowing() }
             )
             .overlay {
-                SatelliteOverlay(proxy: proxy, satellites: visibleSatellites, followed: followed, tracks: tracks)
+                SatelliteOverlay(proxy: proxy, satellites: visibleSatellites, followed: followed, tracks: tracks, showCoverage: layer == .coverage)
             }
             .safeAreaInset(edge: .bottom) {
                 VStack(alignment: .leading, spacing: 12) {
                     if pin != nil || followed != nil {
                         CoverageCard(
-                            coverage: coverage,
-                            windows: windows,
+                            coverage: coverage.filter { enabledConstellations.contains($0.key) },
+                            windows: windows.filter { enabledNames.contains($0.satName) },
                             satellites: trackedSatellites,
                             pin: pin,
                             followed: followed,
@@ -97,8 +101,15 @@ struct ContentView: View {
                         .background(.fill.tertiary, in: Capsule())
                         
                         Menu {
-                            Picker("Layers", selection: $layer) {
-                                ForEach(MapLayer.allCases.filter { $0 != .heatmap }) { Text($0.rawValue).tag($0) }
+                            Section("Layer") {
+                                Picker("Layer", selection: $layer) {
+                                    ForEach(MapLayer.allCases.filter { $0 != .heatmap }) { Text($0.rawValue).tag($0) }
+                                }
+                            }
+                            Section("Constellations") {
+                                ForEach(Constellation.allCases, id: \.self) { constellation in
+                                    Toggle(constellation.name, isOn: constellationBinding(constellation))
+                                }
                             }
                         } label: {
                             circleIcon("square.2.layers.3d")
@@ -113,6 +124,14 @@ struct ContentView: View {
             // Switching to "Map only" hides the satellites, so stop following too.
             .onChange(of: layer) {
                 if layer == .none { stopFollowing() }
+            }
+            // Hiding the followed satellite's constellation stops following it.
+            .onChange(of: enabledConstellations) {
+                if let followed,
+                   let sat = trackedSatellites.first(where: { $0.tle.name == followed }),
+                   !enabledConstellations.contains(sat.constellation) {
+                    stopFollowing()
+                }
             }
         }
         .task {
@@ -223,6 +242,17 @@ struct ContentView: View {
               closest.distance <= 22
         else { return nil }
         return closest.sat
+    }
+
+    /// A Toggle binding for one constellation: on = in the set, off = removed from it.
+    private func constellationBinding(_ constellation: Constellation) -> Binding<Bool> {
+        Binding(
+            get: { enabledConstellations.contains(constellation) },
+            set: { isOn in
+                if isOn { enabledConstellations.insert(constellation) }
+                else { enabledConstellations.remove(constellation) }
+            }
+        )
     }
 
     /// Follow a satellite, switching the satellites layer back on if it was hidden.
