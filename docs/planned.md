@@ -17,16 +17,14 @@ Every enabled satellite's footprint, tinted per constellation, drawn live and sc
 **Why:** GPS works with no signal, so it's the most off-grid feature in the app.
 **How:** CoreLocation `CLLocationManager`, `NSLocationWhenInUseUsageDescription` in Info.plist, drop the pin at the result.
 
-## 5. Pass notifications
-**Why:** Schedule alerts before losing signal; local notifications need no internet.
-**How:** `UNUserNotificationCenter` local notifications at the start of upcoming windows.
+## ~~5. Gap notifications~~ ✅ Done
+On a trip, local notifications 5 min before each no-signal gap for the enabled constellations ("Globalstar drops out in 5 min / No Globalstar from 14:20 until 14:36"). Fire with no signal; banners show in-app too. Cleared when the trip ends.
 
 ## ~~6. Data freshness label~~ ✅ Done
 Yellow warning button top left once the oldest TLEs pass 3 days; tap for how old ("Satellite data is 2 weeks old") and what that means. Still to do: fold into notifications ("Last cached: 7 days ago. Open app to fetch new data").
 
-## 7. "Prepare for trip" button
-**Why:** Makes the offline cache a visible feature.
-**How:** Call `loadTLEs` for every constellation group in one tap, show progress + last-updated time.
+## ~~7. Prepare for trip~~ ✅ Done
+Folded into planning: Plan/Save force-refreshes every constellation's TLEs and rescans; the trip sheet shows how old the data is.
 
 ## 8. Globe view (distant: only if everything else is done)
 **Why:** Showcase view: satellites floating at height around a spinnable Earth. MapKit can't place annotations at altitude, so this needs its own 3D scene.

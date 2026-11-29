@@ -18,6 +18,9 @@ struct ContentView: View {
     
     @State private var searchQuery: String = ""
     @FocusState private var searchFocused: Bool
+    /// Shown in the search pill when a search finds nothing or can't run (no signal).
+    /// Cleared as soon as the query changes.
+    @State private var searchMessage: String?
     
     @State private var trackedSatellites: [TrackedSatellite] = []
     
@@ -150,6 +153,15 @@ struct ContentView: View {
                                 .submitLabel(.search)
                                 .focused($searchFocused)
                                 .onSubmit { Task { await searchPlace() } }
+                                .onChange(of: searchQuery) { searchMessage = nil }
+
+                            if let searchMessage {
+                                Text(searchMessage)
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                                    .fixedSize()
+                            }
 
                             Button {
                                 Task { await searchPlace() }
@@ -413,18 +425,26 @@ struct ContentView: View {
     }
     
     private func searchPlace() async {
+        guard !searchQuery.trimmingCharacters(in: .whitespaces).isEmpty else { return }
         stopFollowing()
         let request = MKLocalSearch.Request()
         request.naturalLanguageQuery = searchQuery
         
         do {
             let response = try await MKLocalSearch(request: request).start()
-            guard let item = response.mapItems.first else { return }
+            guard let item = response.mapItems.first else { searchMessage = "No results"; return }
             let coord = item.location.coordinate
             pin = coord
             position = .region(MKCoordinateRegion(center: coord, span: MKCoordinateSpan(latitudeDelta: 0.5, longitudeDelta: 0.5)))
             searchFocused = false
-        } catch { print("Search failed:", error) }
+        } catch let error as MKError where error.code == .placemarkNotFound {
+            searchMessage = "No results"
+        } catch {
+            // Place search goes to Apple's servers, so it can't work off the grid.
+            // Dropping a pin by tapping the map still does.
+            print("Search failed:", error)
+            searchMessage = "Needs signal"
+        }
     }
     
     private func circleIcon(_ name: String) -> some View {
