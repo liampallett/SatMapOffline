@@ -82,30 +82,7 @@ struct ContentView: View {
             }
             // Stale-data warning, top left, only when the oldest TLEs are past the limit.
             .overlay(alignment: .topLeading) {
-                if let oldest = tlesUpdated.values.min(), Date().timeIntervalSince(oldest) > staleWarningAge {
-                    Button { showFreshness = true } label: {
-                        Image(systemName: "exclamationmark.triangle.fill")
-                            .font(.title3)
-                            .foregroundStyle(.yellow)
-                            .frame(width: 50, height: 50)
-                            .contentShape(Circle())
-                    }
-                    .glassEffect(.regular, in: Circle())
-                    .padding(.leading, 16)
-                    .popover(isPresented: $showFreshness) {
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text("Satellite data is \(Duration.seconds(Date().timeIntervalSince(oldest)).formatted(.units(allowed: [.weeks, .days, .hours], width: .wide, maximumUnitCount: 1))) old")
-                                .font(.headline)
-                            Text("Predictions drift as orbit data ages, so pass times and coverage may be off. Connect to the internet and reopen the app to refresh.")
-                                .font(.subheadline)
-                                .foregroundStyle(.secondary)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                        .padding()
-                        .frame(width: 280)
-                        .presentationCompactAdaptation(.popover)
-                    }
-                }
+                freshnessButton
             }
             .safeAreaInset(edge: .bottom) {
                 VStack(alignment: .leading, spacing: 12) {
@@ -147,34 +124,7 @@ struct ContentView: View {
                             circleIcon("location.fill")
                         }
                         
-                        HStack {
-                            TextField("Search", text: $searchQuery)
-                                .textFieldStyle(.plain)
-                                .submitLabel(.search)
-                                .focused($searchFocused)
-                                .onSubmit { Task { await searchPlace() } }
-                                .onChange(of: searchQuery) { searchMessage = nil }
-
-                            if let searchMessage {
-                                Text(searchMessage)
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                                    .lineLimit(1)
-                                    .fixedSize()
-                            }
-
-                            Button {
-                                Task { await searchPlace() }
-                            } label: {
-                                Image(systemName: "magnifyingglass")
-                                    .foregroundStyle(.white)
-                            }
-                        }
-                        .padding(.horizontal, 20)
-                        .frame(height: 50)
-                        .contentShape(Capsule())
-                        .onTapGesture { searchFocused = true }
-                        .background(.fill.tertiary, in: Capsule())
+                        searchPill
                         
                         Menu {
                             Section("Layer") {
@@ -286,7 +236,7 @@ struct ContentView: View {
             // camera aims at where the satellite will be when each move finishes.
             var lastReal = Date()
             var lastShown = Date().addingTimeInterval(timeOffset)
-            func clockRate() -> Double {
+            @MainActor func clockRate() -> Double {
                 let real = Date(), shown = real.addingTimeInterval(timeOffset)
                 let dt = real.timeIntervalSince(lastReal)
                 let rate = dt > 0 ? shown.timeIntervalSince(lastShown) / dt : 1
@@ -447,6 +397,68 @@ struct ContentView: View {
         }
     }
     
+    /// Yellow warning, top left, when the oldest TLEs are past `staleWarningAge`.
+    @ViewBuilder
+    private var freshnessButton: some View {
+        if let oldest = tlesUpdated.values.min(), Date().timeIntervalSince(oldest) > staleWarningAge {
+            Button { showFreshness = true } label: {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .font(.title3)
+                    .foregroundStyle(.yellow)
+                    .frame(width: 50, height: 50)
+                    .contentShape(Circle())
+            }
+            .glassEffect(.regular, in: Circle())
+            .padding(.leading, 16)
+            .popover(isPresented: $showFreshness) {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Satellite data is \(Duration.seconds(Date().timeIntervalSince(oldest)).formatted(.units(allowed: [.weeks, .days, .hours], width: .wide, maximumUnitCount: 1))) old")
+                        .font(.headline)
+                    Text("Predictions drift as orbit data ages, so pass times and coverage may be off. Connect to the internet and reopen the app to refresh.")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .padding()
+                .frame(width: 280)
+                .presentationCompactAdaptation(.popover)
+            }
+        }
+    }
+
+    /// The search bar: text field, any "No results"/"Needs signal" message, search button.
+    /// Its own property so `body` stays small enough for the type checker.
+    private var searchPill: some View {
+        HStack {
+            TextField("Search", text: $searchQuery)
+                .textFieldStyle(.plain)
+                .submitLabel(.search)
+                .focused($searchFocused)
+                .onSubmit { Task { await searchPlace() } }
+                .onChange(of: searchQuery) { searchMessage = nil }
+
+            if let searchMessage {
+                Text(searchMessage)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .fixedSize()
+            }
+
+            Button {
+                Task { await searchPlace() }
+            } label: {
+                Image(systemName: "magnifyingglass")
+                    .foregroundStyle(.white)
+            }
+        }
+        .padding(.horizontal, 20)
+        .frame(height: 50)
+        .contentShape(Capsule())
+        .onTapGesture { searchFocused = true }
+        .background(.fill.tertiary, in: Capsule())
+    }
+
     private func circleIcon(_ name: String) -> some View {
         Image(systemName: name)
             .font(.title3)
