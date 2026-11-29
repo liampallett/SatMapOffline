@@ -13,8 +13,9 @@ struct TLE {
     var line2: String
 }
 
-func fetchTLEGroup(group: String) async throws -> String {
-    let url = URL(string: "https://celestrak.org/NORAD/elements/gp.php?GROUP=\(group)&FORMAT=tle")!
+/// Fetch TLEs from CelesTrak, e.g. query "GROUP=globalstar" or "NAME=DTC".
+func fetchTLEs(query: String) async throws -> String {
+    let url = URL(string: "https://celestrak.org/NORAD/elements/gp.php?\(query)&FORMAT=tle")!
     
     let (data, response) = try await URLSession.shared.data(from: url)
     
@@ -39,15 +40,15 @@ func parseTLEs(_ text: String) -> [TLE] {
     return result
 }
 
-private func cacheURL(for group: String) -> URL {
+private func cacheURL(for query: String) -> URL {
     FileManager.default
         .urls(for: .cachesDirectory, in: .userDomainMask)[0]
-        .appending(path: "\(group).tle")
+        .appending(path: "\(query.replacingOccurrences(of: "=", with: "-")).tle")
 }
 
 /// Whatever's in the cache, however old. nil if there's no cache file yet.
-func cachedTLEs(group: String) -> (tles: [TLE], age: TimeInterval)? {
-    let url = cacheURL(for: group)
+func cachedTLEs(query: String) -> (tles: [TLE], age: TimeInterval)? {
+    let url = cacheURL(for: query)
     guard let text = try? String(contentsOf: url, encoding: .utf8),
           let attrs = try? FileManager.default.attributesOfItem(atPath: url.path),
           let modified = attrs[.modificationDate] as? Date
@@ -56,8 +57,8 @@ func cachedTLEs(group: String) -> (tles: [TLE], age: TimeInterval)? {
 }
 
 /// Fetch fresh TLEs from Celestrak and overwrite the cache.
-func refreshTLEs(group: String) async throws -> [TLE] {
-    let text = try await fetchTLEGroup(group: group)
-    try text.write(to: cacheURL(for: group), atomically: true, encoding: .utf8)
+func refreshTLEs(query: String) async throws -> [TLE] {
+    let text = try await fetchTLEs(query: query)
+    try text.write(to: cacheURL(for: query), atomically: true, encoding: .utf8)
     return parseTLEs(text)
 }

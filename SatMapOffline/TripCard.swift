@@ -272,7 +272,7 @@ struct TripCard: View {
         .min { $0.interval.start < $1.interval.start }
     }
 
-    /// e.g. "Globalstar drops out 3× (longest 12 min) · Iridium never drops out"
+    /// e.g. "Globalstar drops out 3× (longest 12 min, 25 min total) · Iridium never drops out"
     private var gapsSummary: String {
         constellations.compactMap { constellation -> String? in
             guard let timeline = timelines[constellation], let range = scanRange, !timeline.isEmpty else { return nil }
@@ -283,7 +283,9 @@ struct TripCard: View {
                 if covered { if run > 0 { gaps.append(run) }; run = 0 } else { run += 1 }
             }
             guard let longest = gaps.max() else { return "\(constellation.name) never drops out" }
-            return "\(constellation.name) drops out \(gaps.count)× (longest \(Int((Double(longest) * stepMinutes).rounded())) min)"
+            let total = Int((Double(gaps.reduce(0, +)) * stepMinutes).rounded())
+            let totalText = total >= 60 ? "\(total / 60)h \(total % 60)m" : "\(total) min"
+            return "\(constellation.name) drops out \(gaps.count)× (longest \(Int((Double(longest) * stepMinutes).rounded())) min, \(totalText) total)"
         }
         .joined(separator: " · ")
     }

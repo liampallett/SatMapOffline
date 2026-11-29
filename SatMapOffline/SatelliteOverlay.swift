@@ -26,11 +26,11 @@ struct SatelliteOverlay: View {
             let highlighted = followed
 
             Canvas { ctx, size in
-                // Zoomed in, MapKit's convert() returns nil for points off screen, and most
-                // of a 2,000+ km footprint IS off screen, so shapes vanished. So when zoomed
-                // in we project lat/lon to the screen ourselves (works off screen too).
-                // Zoomed right out, the world can wrap sideways, so we use MapKit's own
-                // convert() plus a "big jump" check that stops shapes smearing across it.
+                // MapKit's convert() returns nil for points off screen (most of a 2,000+ km
+                // footprint when zoomed in) and wraps longitudes (tearing footprints over the
+                // poles), so on the flat map we project lat/lon to the screen ourselves.
+                // Only when MapKit is showing a globe do we fall back to convert() plus a
+                // "big jump" check that stops shapes smearing across the wrap.
                 let projection = MercatorProjection(proxy: proxy, size: size)
                 let maxJump: CGFloat? = projection == nil ? size.width / 2 : nil
                 let toScreen: (Double, Double) -> CGPoint? = { lat, lon in
@@ -117,7 +117,7 @@ struct SatelliteOverlay: View {
         let edges = footprint(lat: lat, lon: lon, altitude: alt, steps: steps)
         guard !edges.isEmpty else { return nil }
 
-        // Zoomed right out: MapKit's own convert(), refusing shapes that smear across the
+        // Globe view: MapKit's own convert(), refusing shapes that smear across the
         // wrapped world.
         guard let projection else {
             var area = Path()
@@ -164,29 +164,41 @@ struct SatelliteOverlay: View {
     }
 }
 
-/// Our own lat/lon → screen mapping for the flat (Web Mercator) map, built from where the
-/// screen's corners are. Unlike MapProxy.convert, it works for points off screen.
-/// Needs a north-up, unpitched map (rotation and pitch are turned off on the Map), and
-/// returns nil when zoomed out far enough that the world might wrap (> 90° across).
+/// Our own lat/lon → screen mapping for the flat (Web Mercator) map. Unlike
+/// MapProxy.convert, it works for points off screen and for longitudes past ±180°, so
+/// footprints (including ones over a pole) draw as whole shapes at any zoom.
+///
+/// Built from the screen centre and the map's scale, not the screen corners: corners are
+/// ambiguous once the view is very wide, which is why this used to give up past 90° across
+/// and polar coverage vanished. Returns nil if the map isn't flat Mercator (zoomed out far
+/// enough that MapKit shows a globe), checked by comparing against MapKit at a test point.
+/// Needs a north-up, unpitched map (rotation and pitch are turned off on the Map).
 struct MercatorProjection {
-    private let xLeft: Double, xRight: Double
-    private let yTop: Double, yBottom: Double
     private let centreLon: Double
+    private let centreY: Double
+    /// Longitude degrees per screen point. Mercator's vertical scale is the same, in radians.
+    private let degreesPerPoint: Double
     private let size: CGSize
 
     init?(proxy: MapProxy, size: CGSize) {
-        guard let topLeft = proxy.convert(CGPoint.zero, from: .local),
-              let bottomRight = proxy.convert(CGPoint(x: size.width, y: size.height), from: .local)
+        let mid = CGPoint(x: size.width / 2, y: size.height / 2)
+        guard let centre = proxy.convert(mid, from: .local),
+              let right = proxy.convert(CGPoint(x: mid.x + 100, y: mid.y), from: .local)
         else { return nil }
-        var right = bottomRight.longitude
-        if right < topLeft.longitude { right += 360 }      // view spans the 180° line
-        guard right - topLeft.longitude <= 90 else { return nil }
-        xLeft = topLeft.longitude
-        xRight = right
-        yTop = Self.mercatorY(topLeft.latitude)
-        yBottom = Self.mercatorY(bottomRight.latitude)
-        centreLon = (xLeft + xRight) / 2
+        var dLon = right.longitude - centre.longitude
+        if dLon < 0 { dLon += 360 }                          // stepped over the 180° line
+        guard dLon > 0 else { return nil }
+
+        centreLon = centre.longitude
+        centreY = Self.mercatorY(centre.latitude)
+        degreesPerPoint = dLon / 100
         self.size = size
+
+        // Flat-map check: where MapKit puts a point near the left edge should match us.
+        let testScreen = CGPoint(x: 10, y: size.height * 0.4)
+        guard let test = proxy.convert(testScreen, from: .local) else { return nil }
+        let ours = point(lat: test.latitude, lon: test.longitude)
+        guard hypot(ours.x - testScreen.x, ours.y - testScreen.y) < 8 else { return nil }
     }
 
     /// The multiple of 360° to add to a longitude so it lands within 180° of the view's centre.
@@ -196,10 +208,12 @@ struct MercatorProjection {
 
     /// Screen position of a lat/lon. With `wrap`, the longitude is first moved onto the
     /// visible copy of the world; pass false when the caller has already shifted a shape.
+    ///   x = centre.x + (λ − λ₀) / scale
+    ///   y = centre.y − (y(φ) − y(φ₀)) / (scale · π/180)
     func point(lat: Double, lon: Double, wrap: Bool = true) -> CGPoint {
         let l = wrap ? lon + wrapShift(for: lon) : lon
-        let x = (l - xLeft) / (xRight - xLeft) * size.width
-        let y = (yTop - Self.mercatorY(lat)) / (yTop - yBottom) * size.height
+        let x = size.width / 2 + (l - centreLon) / degreesPerPoint
+        let y = size.height / 2 - (Self.mercatorY(lat) - centreY) / (degreesPerPoint * .pi / 180)
         return CGPoint(x: x, y: y)
     }
 

@@ -25,8 +25,8 @@ struct ContentView: View {
     @State private var windows: [VisibilityWindow] = []
     
     @State private var followed: String?
-    /// Ground tracks by satellite name. Recomputed every minute, not every frame:
-    /// paths barely change in a minute, and propagating them is the expensive part.
+    /// Ground tracks by satellite name. Recomputed every second, not every frame:
+    /// once a second is plenty live, and keeps up with trip playback.
     @State private var tracks: [String: [CLLocationCoordinate2D]] = [:]
     /// Constellations switched on in the layers menu. Applies to every layer and the card.
     @State private var enabledConstellations = Set(Constellation.allCases)
@@ -40,6 +40,13 @@ struct ContentView: View {
     /// Drives the trip timeline strip and the no-signal gaps.
     @State private var timelines: [Constellation: [Bool]] = [:]
     @State private var scanRange: DateInterval?
+
+    /// When each constellation's TLEs were last downloaded. Predictions drift as TLEs age.
+    @State private var tlesUpdated: [Constellation: Date] = [:]
+    @State private var showFreshness = false
+    /// Past this age the stale-data warning appears. LEO predictions drift by kilometres
+    /// a day, so after a few days pass times can be off by a minute or more.
+    private let staleWarningAge: TimeInterval = 3 * 24 * 60 * 60
     
     var body: some View {
         // Read here, at the top of body, so SwiftUI rebuilds the view (and the Canvas
@@ -69,6 +76,33 @@ struct ContentView: View {
             )
             .overlay {
                 SatelliteOverlay(proxy: proxy, satellites: visibleSatellites, followed: followed, tracks: tracks, showCoverage: layer == .coverage, timeOffset: timeOffset)
+            }
+            // Stale-data warning, top left, only when the oldest TLEs are past the limit.
+            .overlay(alignment: .topLeading) {
+                if let oldest = tlesUpdated.values.min(), Date().timeIntervalSince(oldest) > staleWarningAge {
+                    Button { showFreshness = true } label: {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .font(.title3)
+                            .foregroundStyle(.yellow)
+                            .frame(width: 50, height: 50)
+                            .contentShape(Circle())
+                    }
+                    .glassEffect(.regular, in: Circle())
+                    .padding(.leading, 16)
+                    .popover(isPresented: $showFreshness) {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("Satellite data is \(Duration.seconds(Date().timeIntervalSince(oldest)).formatted(.units(allowed: [.weeks, .days, .hours], width: .wide, maximumUnitCount: 1))) old")
+                                .font(.headline)
+                            Text("Predictions drift as orbit data ages, so pass times and coverage may be off. Connect to the internet and reopen the app to refresh.")
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        .padding()
+                        .frame(width: 280)
+                        .presentationCompactAdaptation(.popover)
+                    }
+                }
             }
             .safeAreaInset(edge: .bottom) {
                 VStack(alignment: .leading, spacing: 12) {
@@ -189,8 +223,11 @@ struct ContentView: View {
             
             for constellation in Constellation.allCases {
                 // 1. Show whatever's cached straight away, however old.
-                let cached = cachedTLEs(group: constellation.celestrakGroup)
-                if let cached { all += track(cached.tles, as: constellation) }
+                let cached = cachedTLEs(query: constellation.celestrakQuery)
+                if let cached {
+                    all += track(cached.tles, as: constellation)
+                    tlesUpdated[constellation] = Date().addingTimeInterval(-cached.age)
+                }
                 
                 // 2. If there's no cache or it's stale, refresh in the background.
                 //    If that fails (e.g. no signal), we just keep showing the cache.
@@ -203,16 +240,19 @@ struct ContentView: View {
             
             for constellation in stale {
                 do {
-                    let fresh = track(try await refreshTLEs(group: constellation.celestrakGroup), as: constellation)
+                    let fresh = track(try await refreshTLEs(query: constellation.celestrakQuery), as: constellation)
                     trackedSatellites = trackedSatellites.filter{ $0.constellation != constellation } + fresh
+                    tlesUpdated[constellation] = Date()
                 } catch { print("TLE refresh failed, keeping cached data:", error) }
             }
         }
         .task(id: pin.map { [$0.latitude, $0.longitude] + (trip.map { [$0.start.timeIntervalSince1970, $0.duration] } ?? [timeOffset]) }) {
             if let pin { runScan(at: pin) }
         }
-        // Path for the followed satellite only. Recomputed every minute, not every frame.
-        .task(id: "\(layer.rawValue)|\(followed ?? "")|\(trackedSatellites.count)|\(timeOffset)") {
+        // Path for the followed satellite only. Recomputed every second, not every frame.
+        // Not keyed on timeOffset: during playback that changes 30 times a second, which
+        // restarted this task every frame. Refreshing every second keeps up with playback.
+        .task(id: "\(layer.rawValue)|\(followed ?? "")|\(trackedSatellites.count)") {
             while !Task.isCancelled {
                 var fresh: [String: [CLLocationCoordinate2D]] = [:]
                 if layer != .none, let name = followed,
@@ -224,7 +264,7 @@ struct ContentView: View {
                         .map { CLLocationCoordinate2D(latitude: $0.lat, longitude: $0.lon) }
                 }
                 tracks = fresh
-                try? await Task.sleep(for: .seconds(60))
+                try? await Task.sleep(for: .seconds(1))
             }
         }
         .task(id: followed) {
@@ -232,12 +272,26 @@ struct ContentView: View {
                   let sat = trackedSatellites.first(where: { $0.tle.name == name })
             else { return }
 
+            // How fast the shown clock is running: 1 live, ~900 during trip playback, 60 in a
+            // blackout replay. Measured from how far it moved since the last check, so the
+            // camera aims at where the satellite will be when each move finishes.
+            var lastReal = Date()
+            var lastShown = Date().addingTimeInterval(timeOffset)
+            func clockRate() -> Double {
+                let real = Date(), shown = real.addingTimeInterval(timeOffset)
+                let dt = real.timeIntervalSince(lastReal)
+                let rate = dt > 0 ? shown.timeIntervalSince(lastShown) / dt : 1
+                lastReal = real; lastShown = shown
+                return rate
+            }
+
             // Following makes the card grow, which changes the map's safe area. Starting
             // the camera move in the same instant gets it cut short, so let layout settle.
             try? await Task.sleep(for: .milliseconds(100))
 
             // 1. Fly out to the satellite
-            if let region = footprintRegion(of: sat, at: Date().addingTimeInterval(timeOffset + 1.5)) {
+            let flyRate = clockRate()
+            if let region = footprintRegion(of: sat, at: Date().addingTimeInterval(timeOffset + 1.5 * flyRate)) {
                 withAnimation(.easeInOut(duration: 1.5)) {
                     position = .region(region)
                 }
@@ -250,7 +304,8 @@ struct ContentView: View {
                     followed = nil
                     break
                 }
-                if let region = footprintRegion(of: sat, at: Date().addingTimeInterval(timeOffset + 0.15)) {
+                let rate = clockRate()
+                if let region = footprintRegion(of: sat, at: Date().addingTimeInterval(timeOffset + 0.15 * rate)) {
                     withAnimation(.linear(duration: 0.15)) {
                         position = .region(region)
                     }
