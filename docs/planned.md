@@ -33,8 +33,8 @@ Yellow warning button top left once the oldest TLEs pass 3 days; tap for how old
 **How:** Separate RealityKit view, swapped in by a toggle button at the top of the screen; hides the bottom bar entirely (layers/search/pin don't apply). Textured Earth sphere (NASA Blue Marble, public domain, bundled), one small sphere per satellite at ECEF ÷ 6371 (distance needn't be realistic), drag to spin, no zoom-in. Stretch: pin on the surface with lines to currently visible satellites.
 
 
-## Another constellation (next)
-Candidates: Starlink Direct to Cell (phones, T-Mobile T-Satellite; ~650 sats, tagged `[DTC]` on trackers like KeepTrack; check CelesTrak names carry the tag, since we need a name filter rather than the 10,000-sat Starlink group) or ORBCOMM (small IoT messaging constellation, plain `orbcomm` group).
+## ~~Another constellation~~ ✅ Done
+Starlink Direct to Cell (the satellites phones talk to): CelesTrak `NAME=DTC` query, ~650 sats, cyan.
 
 ## Polish (if time)
 - Trip strip and gap summary come from a coarse scan (trip ÷ 1,440 steps), so long trips can miss gaps shorter than a step. Fix: finer scan off the main thread.

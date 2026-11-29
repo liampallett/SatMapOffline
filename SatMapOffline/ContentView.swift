@@ -205,10 +205,12 @@ struct ContentView: View {
             }
         }
         .sheet(isPresented: $showTripSheet) {
-            TripSheet(existing: trip, hasPin: pin != nil, onSave: { newTrip in
+            TripSheet(existing: trip, hasPin: pin != nil, dataUpdated: tlesUpdated.values.min(), onSave: { newTrip in
                 trip = newTrip
                 layer = .coverage   // trips are about coverage, so show it
                 if pin == nil { Task { await locateUser() } }
+                // Prepare for the trip: grab the freshest orbits while there's still signal.
+                Task { await refreshSatelliteData(for: Constellation.allCases) }
             }, onEnd: {
                 trip = nil
                 timeOffset = 0
@@ -238,13 +240,7 @@ struct ContentView: View {
             }
             trackedSatellites = all
             
-            for constellation in stale {
-                do {
-                    let fresh = track(try await refreshTLEs(query: constellation.celestrakQuery), as: constellation)
-                    trackedSatellites = trackedSatellites.filter{ $0.constellation != constellation } + fresh
-                    tlesUpdated[constellation] = Date()
-                } catch { print("TLE refresh failed, keeping cached data:", error) }
-            }
+            await refreshSatelliteData(for: stale)
         }
         .task(id: pin.map { [$0.latitude, $0.longitude] + (trip.map { [$0.start.timeIntervalSince1970, $0.duration] } ?? [timeOffset]) }) {
             if let pin { runScan(at: pin) }
@@ -316,6 +312,21 @@ struct ContentView: View {
     }
     
     
+    /// Download fresh TLEs for these constellations, swapping each in as it arrives.
+    /// If a download fails (e.g. no signal), that constellation keeps its cached data.
+    /// Rescans the pin afterwards so coverage uses the new orbits.
+    private func refreshSatelliteData(for constellations: [Constellation]) async {
+        guard !constellations.isEmpty else { return }
+        for constellation in constellations {
+            do {
+                let fresh = track(try await refreshTLEs(query: constellation.celestrakQuery), as: constellation)
+                trackedSatellites = trackedSatellites.filter { $0.constellation != constellation } + fresh
+                tlesUpdated[constellation] = Date()
+            } catch { print("TLE refresh failed, keeping cached data:", error) }
+        }
+        if let pin { runScan(at: pin) }
+    }
+
     /// A map region centred on the satellite that fits its whole footprint, with some padding.
     private func footprintRegion(of sat: TrackedSatellite, at date: Date) -> MKCoordinateRegion? {
         guard let p = groundPoint(tracked: sat, at: date) else { return nil }

@@ -16,6 +16,8 @@ struct Trip: Equatable {
 struct TripSheet: View {
     let existing: Trip?
     let hasPin: Bool
+    /// When the oldest cached satellite data was downloaded.
+    let dataUpdated: Date?
     let onSave: (Trip) -> Void
     let onEnd: () -> Void
 
@@ -24,9 +26,10 @@ struct TripSheet: View {
     @State private var days: Int
     @State private var hours: Int
 
-    init(existing: Trip?, hasPin: Bool, onSave: @escaping (Trip) -> Void, onEnd: @escaping () -> Void) {
+    init(existing: Trip?, hasPin: Bool, dataUpdated: Date?, onSave: @escaping (Trip) -> Void, onEnd: @escaping () -> Void) {
         self.existing = existing
         self.hasPin = hasPin
+        self.dataUpdated = dataUpdated
         self.onSave = onSave
         self.onEnd = onEnd
         // Editing: start from the existing trip. New: next whole hour, for 2 days.
@@ -60,6 +63,20 @@ struct TripSheet: View {
                         Label("No pin dropped, so the trip will use your current location.", systemImage: "location")
                             .font(.subheadline)
                     }
+                }
+
+                // Prepare for trip: planning refreshes every constellation's orbits, so
+                // predictions stay accurate once you're out of signal.
+                Section {
+                    Label {
+                        Text(dataUpdated.map { "Satellite data updated \($0.formatted(.relative(presentation: .named)))" }
+                             ?? "No satellite data downloaded yet")
+                    } icon: {
+                        Image(systemName: "arrow.down.circle")
+                    }
+                    .font(.subheadline)
+                } footer: {
+                    Text("\(existing == nil ? "Planning" : "Saving") downloads the latest orbits, so predictions stay accurate once you're out of signal. Do it before you leave.")
                 }
 
                 if existing != nil {
