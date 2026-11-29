@@ -214,6 +214,7 @@ struct ContentView: View {
             }, onEnd: {
                 trip = nil
                 timeOffset = 0
+                cancelGapNotifications()
             })
             .presentationDetents([.medium, .large])
         }
@@ -374,6 +375,7 @@ struct ContentView: View {
         if trip != nil {
             trip = nil
             timeOffset = 0
+            cancelGapNotifications()
         }
         pin = nil
         coverage = [:]
@@ -462,6 +464,13 @@ struct ContentView: View {
         windows = allWindows.sorted { $0.start < $1.start }
         timelines = newTimelines
         scanRange = DateInterval(start: from, end: to)
+
+        // On a trip, warn before each upcoming gap for the constellations switched on.
+        if trip != nil {
+            let enabled = Constellation.allCases.filter { enabledConstellations.contains($0) }
+            let range = DateInterval(start: from, end: to)
+            Task { await scheduleGapNotifications(timelines: newTimelines, range: range, constellations: enabled) }
+        }
     }
 }
 
