@@ -100,7 +100,7 @@ struct ContentView: View {
                             onClearPin: { clearPin() }
                         )
                     }
-
+                    
                     if (trip == nil && pin != nil) || followed != nil {
                         CoverageCard(
                             coverage: coverage.filter { enabledConstellations.contains($0.key) },
@@ -115,6 +115,10 @@ struct ContentView: View {
                             showsCoverage: trip == nil,
                             onClearPin: { clearPin() }
                         )
+                    }
+                    
+                    if pin == nil {
+                        Text("Tap the map to drop a pin.")
                     }
                     
                     HStack(spacing: 8) {
